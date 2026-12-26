@@ -208,7 +208,7 @@ VIEWS.test=function(v){
 VIEWS.phonetics=function(v,arg){
   if(arg)return phonDetail(v,arg);
   const groups=[...new Set(PHONEMES.map(p=>p.g))];
-  v.innerHTML=`<h1>音标学习</h1><p class="sub">跟着周育如老师学 KK 音标（通用美式）。点任意音标看详情、听发音、跟读录音。</p>
+  v.innerHTML=`<h1>音标学习</h1><p class="sub">跟着周育如老师学 KK 音标（通用美式）。点音标直接听读法，点「讲解」看嘴型、技巧和跟读练习。</p>
   <div class="card"><b>我的 KK 课程进度</b>
     <label class="f">当前学到哪里（自己填写）</label>
     <input type="text" id="kkText" placeholder="例如：第 5 课 长元音" value="${esc(S.kkCourse.text)}">
@@ -220,11 +220,11 @@ VIEWS.phonetics=function(v,arg){
   <div class="letter-grid">${LETTERS.map(l=>`<button class="letter-tile" data-letter="${l.L}"><b>${l.L}</b><small>/${l.name}/ · /${l.sound}/</small></button>`).join("")}</div>
   <div id="letterInfo"></div>
   ${groups.map(g=>`<h2>${g}</h2><div class="phon-grid">${PHONEMES.filter(p=>p.g===g).map(p=>`
-    <button class="phon-tile" data-phon="${esc(p.kk)}"><b>/${esc(p.kk)}/</b><small>${S.phonLearned[p.kk]?"✓ 已学 · ":""}${esc(p.words[0])}</small></button>`).join("")}</div>`).join("")}
+    <div class="phon-tile"><button class="phon-play" data-phon-play="${esc(p.kk)}" aria-label="听 /${esc(p.kk)}/ 的读法"><b>/${esc(p.kk)}/</b><small>${S.phonLearned[p.kk]?"✓ 已学 · ":""}▶ ${esc(p.words[0])}</small></button><button class="phon-more" data-phon="${esc(p.kk)}">讲解 ›</button></div>`).join("")}</div>`).join("")}
   <h2>易混淆音对比</h2>
   <div class="card" style="padding:8px 18px">${CONFUSE_PAIRS.map(([a,b,note])=>`
     <div class="line-row"><span><b>/${a}/</b> vs <b>/${b}/</b><br><small class="sub">${esc(note)}</small></span>
-    <span><button class="speak-btn" data-phon="${a}">/${a}/</button><button class="speak-btn" data-phon="${b}">/${b}/</button></span></div>`).join("")}</div>
+    <span><button class="speak-btn" data-phon-play="${a}">▶ /${a}/</button><button class="speak-btn" data-phon-play="${b}">▶ /${b}/</button></span></div>`).join("")}</div>
   <h2>KK 与美式 IPA 对照表</h2>
   <p class="sub">KK 是周育如老师课程用的标音系统，IPA 是国际音标。发音相同，只是写法不同，别混淆。</p>
   <div class="card"><table class="kk"><tr><th>KK</th><th>美式 IPA</th><th>例词</th></tr>
@@ -240,6 +240,7 @@ VIEWS.phonetics=function(v,arg){
     <p>名称音 /${l.name}/ <button class="speak-btn" data-act="speak" data-text="${l.L}">▶ 听名称音</button><br>
     常见发音 /${l.sound}/，例词 <b>${esc(l.word)}</b> <button class="speak-btn" data-act="speak" data-text="${esc(l.word)}">▶ 听例词</button></p></div>`;
     $("#letterInfo",v).scrollIntoView({behavior:"smooth",block:"nearest"});}));
+  $$("[data-phon-play]",v).forEach(b=>b.addEventListener("click",()=>{const p=PHONEMES.find(x=>x.kk===b.dataset.phonPlay);if(p)speak(p.words[0],{slow:true});}));
   $$("[data-phon]",v).forEach(b=>b.addEventListener("click",()=>go("phonetics",b.dataset.phon)));
 };
 function phonDetail(v,kk){

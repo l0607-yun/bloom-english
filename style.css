@@ -64,9 +64,12 @@ h3{font-size:1rem;margin:.9em 0 .4em}
 .seg button{flex:1;white-space:nowrap;border:none;background:transparent;padding:9px 14px;border-radius:999px;color:var(--muted);cursor:pointer;font-size:.9rem;transition:all .3s var(--ease)}
 .seg button.active{background:var(--card);color:var(--accent);font-weight:700;box-shadow:0 4px 12px rgba(216,140,160,.25)}
 .phon-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:10px}
-.phon-tile{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 4px;text-align:center;cursor:pointer;box-shadow:var(--shadow);color:var(--ink)}
+.phon-tile{background:var(--card);border:1px solid var(--line);border-radius:18px;text-align:center;box-shadow:var(--shadow);color:var(--ink);overflow:hidden}
 .phon-tile b{font-size:1.25rem;display:block;color:var(--accent)}
 .phon-tile small{color:var(--muted);font-size:.72rem}
+.phon-play{display:block;width:100%;background:none;border:0;padding:14px 4px 8px;cursor:pointer;color:inherit;font:inherit}
+.phon-play:active{transform:scale(.96)}
+.phon-more{display:block;width:100%;background:none;border:0;border-top:1px solid var(--line);padding:6px 0 8px;cursor:pointer;color:var(--muted);font-size:.72rem}
 .letter-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:8px}
 .letter-tile{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 2px;text-align:center;cursor:pointer;color:var(--ink)}
 .letter-tile b{font-size:1.2rem;display:block}
