@@ -283,3 +283,155 @@ const DAYS=[
 {day:6,title:"双元音滑动",letters:["T","U","V","W"],phonemes:["e","aɪ","aʊ","ɔɪ"],words:["available","necessary","possible","common","recent","general","particular","consider","suggest","require"],review:["environment","education","knowledge"],grammar:5,listening:3,reading:1,dictation:"I watched a film yesterday.",quiz:["yesterday 提示用什么时态？",["一般过去时","一般现在时","将来时"],0,"yesterday 是过去时间，用过去式。"]},
 {day:7,title:"一周复习与整合",letters:["X","Y","Z"],phonemes:["ə","ɚ","ŋ","ʃ"],words:["provide","support","effect","affect","benefit","advantage","culture","health","habit","effort"],review:["available","necessary","possible","apple","book","cat"],grammar:6,listening:3,reading:1,dictation:"Small steps make big changes.",quiz:["Do you like English? 属于什么句型？",["疑问句","否定句","感叹句"],0,"Do 开头是一般疑问句。"]},
 ];
+
+// ---- 口语优先七天课（清单原文录入）----
+// lines: who=other 由网站播放，who=me 是参考回答（角色练习时隐藏，先显示中文任务）
+// variant: 换个说法（只换一个时间/物品/地点）；refs 为参考回答，允许多种自然回答，不判死
+// words: 从当天对话里选的词，点词查发音/词性/意思/搭配
+// phonTips: 关键句发音提示（美式音标/口型/例词），点开再看
+// extra: 可选同场景四级听力/短阅读/翻译入口（listening/reading 为对应数组下标）
+const DIALOGUES=[
+{day:1,title:"上课没听清，请对方重复",scene:"上课前，老师刚说完上课时间，你没听清。",goal:"没听清时，礼貌地请对方再说一遍，并确认时间。",
+lines:[
+{who:"other",en:"Class starts at eight forty.",cn:"八点四十上课。"},
+{who:"me",en:"Sorry, could you say that again?",cn:"不好意思，能再说一遍吗？"},
+{who:"other",en:"Sure. Class starts at eight forty.",cn:"当然。八点四十上课。"},
+{who:"me",en:"Eight forty. Got it, thanks!",cn:"八点四十。知道了，谢谢！"}],
+qa:{q:"What time does class start?",qcn:"几点上课？",a:"At eight forty.",acn:"八点四十。"},
+variant:{task:"这次对方说 Class starts at nine fifteen. 请先让对方重复，再回答几点上课。",
+otherEn:"Class starts at nine fifteen.",otherCn:"九点十五上课。",
+refs:["Sorry, could you say that again?","At nine fifteen."],refCn:"不好意思，能再说一遍吗？/ 九点十五。"},
+pattern:"Could you 后面接动词原形，可以礼貌地请人帮忙。Could you speak more slowly? 是「你能说慢一点吗？」",
+words:[
+{w:"class",ipa:"/klæs/",pos:"n.",cn:"课；班级",col:"English class 英语课；in class 在课堂上"},
+{w:"start",ipa:"/stɑːrt/",pos:"v.",cn:"开始",col:"class starts 上课；start at eight 八点开始"},
+{w:"sorry",ipa:"/ˈsɑː.ri/",pos:"adj./感叹",cn:"不好意思；对不起",col:"I'm sorry. 对不起。"},
+{w:"again",ipa:"/əˈɡen/",pos:"adv.",cn:"再一次",col:"say that again 再说一遍"},
+{w:"sure",ipa:"/ʃʊr/",pos:"adv.",cn:"当然；好的",col:"Sure! 当然可以！"}],
+phonTips:[
+{en:"Sorry, could you say that again?",ipa:"/ˈsɑː.ri kʊd ju seɪ ðæt əˈɡen/",tip:"could you 连读接近「库久」；again 重音在第二音节，首音是弱读 /ə/。例词：about 的第一个音。"},
+{en:"Eight forty. Got it, thanks!",ipa:"/eɪt ˈfɔːr.t̬i ɡɑːt ɪt θæŋks/",tip:"forty 中间的 t 在美式里读得像快速的 d（闪音）；thanks 开头 /θ/ 舌尖伸到齿间。例词：think。"}],
+extra:{listening:1,reading:0,translateCn:"不好意思，能再说一遍吗？",translateEn:"Sorry, could you say that again?"}},
+{day:2,title:"认识新同学，互相介绍",scene:"英语课上，旁边坐了一位新同学，她先跟你打招呼。",goal:"介绍自己的名字，并确认你们是不是同班。",
+lines:[
+{who:"other",en:"Hi, I'm Mia. Are you in my English class?",cn:"你好，我叫米娅。我们是同一个英语班的吗？"},
+{who:"me",en:"Yes, I am. I'm Lin.",cn:"是的。我叫小林。"},
+{who:"other",en:"Nice to meet you!",cn:"很高兴认识你！"},
+{who:"me",en:"Nice to meet you, too!",cn:"我也很高兴认识你！"}],
+variant:{task:"用自己的名字回答，再主动问对方是不是跟你同班。",
+otherEn:"",otherCn:"",
+refs:["Hi, I'm ___. Are you in my English class?"],refCn:"你好，我叫 ___。我们是同一个英语班的吗？（把 ___ 换成你的名字）"},
+pattern:"对方问 Are you ...?，回答自己时可以说 Yes, I am. 或 No, I'm not.",
+words:[
+{w:"meet",ipa:"/miːt/",pos:"v.",cn:"遇见；认识",col:"nice to meet you 很高兴认识你"},
+{w:"class",ipa:"/klæs/",pos:"n.",cn:"课；班级",col:"English class 英语班"},
+{w:"name",ipa:"/neɪm/",pos:"n.",cn:"名字",col:"my name is … 我叫……"},
+{w:"too",ipa:"/tuː/",pos:"adv.",cn:"也",col:"me too 我也是"}],
+phonTips:[
+{en:"Yes, I am. I'm Lin.",ipa:"/jes aɪ æm aɪm lɪn/",tip:"I'm 是 I am 的缩略，读 /aɪm/ 一个音节；回答 Yes, I am 时 am 不要缩略。"},
+{en:"Nice to meet you, too!",ipa:"/naɪs tə miːt ju tuː/",tip:"nice to 里的 to 弱读成 /tə/；meet 的长音 /i/ 嘴角向两边拉。例词：see。"}],
+extra:{listening:0,reading:0,translateCn:"很高兴认识你！",translateEn:"Nice to meet you!"}},
+{day:3,title:"在校园里问路",scene:"你在校园里找不到图书馆，拦住一位同学问路。",goal:"问清图书馆在哪儿，并升调确认一遍。",
+lines:[
+{who:"me",en:"Excuse me, where's the library?",cn:"打扰一下，图书馆在哪儿？"},
+{who:"other",en:"It's next to the gym.",cn:"在体育馆旁边。"},
+{who:"me",en:"Next to the gym?",cn:"体育馆旁边？"},
+{who:"other",en:"That's right.",cn:"对。"},
+{who:"me",en:"Thanks!",cn:"谢谢！"}],
+variant:{task:"改问食堂在哪儿。对方说 It's next to the library. 请用升调确认。",
+otherEn:"It's next to the library.",otherCn:"在图书馆旁边。",
+refs:["Where's the cafeteria?","Next to the library?"],refCn:"食堂在哪儿？/ 图书馆旁边？"},
+pattern:"Where's 就是 Where is，后面接想找的地点。",
+words:[
+{w:"excuse",ipa:"/ɪkˈskjuːz/",pos:"v.",cn:"原谅；打扰（Excuse me）",col:"Excuse me, … 打扰一下，……"},
+{w:"library",ipa:"/ˈlaɪ.brer.i/",pos:"n.",cn:"图书馆",col:"in the library 在图书馆"},
+{w:"next",ipa:"/nekst/",pos:"adj./prep.",cn:"紧挨着的；旁边（next to）",col:"next to the gym 在体育馆旁边"},
+{w:"gym",ipa:"/dʒɪm/",pos:"n.",cn:"体育馆；健身房",col:"go to the gym 去健身房"},
+{w:"cafeteria",ipa:"/ˌkæf.əˈtɪr.i.ə/",pos:"n.",cn:"食堂；自助餐厅",col:"school cafeteria 学校食堂"}],
+phonTips:[
+{en:"Excuse me, where's the library?",ipa:"/ɪkˈskjuːz mi werz ðə ˈlaɪ.brer.i/",tip:"where's = where is，读 /werz/；library 三个音节，重音在第一音节，别读成四个音节。"},
+{en:"Next to the gym?",ipa:"/nekst tə ðə dʒɪm/",tip:"确认时句末升调 ↗；next to 里的 to 弱读 /tə/。"}],
+extra:{listening:1,reading:0,translateCn:"图书馆在哪儿？",translateEn:"Where's the library?"}},
+{day:4,title:"买早餐，说明要打包",scene:"早上在早餐店，店员问你想来点什么。",goal:"点一份三明治，并说明要打包带走。",
+lines:[
+{who:"other",en:"What can I get you?",cn:"你想来点什么？"},
+{who:"me",en:"Can I get a sandwich, please?",cn:"请给我一个三明治，好吗？"},
+{who:"other",en:"For here or to go?",cn:"在这儿吃还是带走？"},
+{who:"me",en:"To go, please.",cn:"请帮我打包。"}],
+variant:{task:"这次点一杯热茶，在店里喝。",
+otherEn:"For here or to go?",otherCn:"在这儿吃还是带走？",
+refs:["Can I get a cup of hot tea, please?","For here, please."],refCn:"请给我一杯热茶，好吗？/ 在这儿喝，谢谢。"},
+pattern:"点单时用 Can I get ...?，把想要的东西放在 get 后面。",
+words:[
+{w:"sandwich",ipa:"/ˈsæn.wɪtʃ/",pos:"n.",cn:"三明治",col:"a chicken sandwich 鸡肉三明治"},
+{w:"get",ipa:"/ɡet/",pos:"v.",cn:"得到；点（餐）",col:"Can I get …? 请给我……"},
+{w:"cup",ipa:"/kʌp/",pos:"n.",cn:"杯子；一杯",col:"a cup of tea 一杯茶"},
+{w:"hot",ipa:"/hɑːt/",pos:"adj.",cn:"热的",col:"hot tea 热茶"},
+{w:"tea",ipa:"/tiː/",pos:"n.",cn:"茶",col:"drink tea 喝茶"}],
+phonTips:[
+{en:"Can I get a sandwich, please?",ipa:"/kən aɪ ɡet ə ˈsæn.wɪtʃ pliz/",tip:"can 在句中常弱读 /kən/；sandwich 重音在第一音节，d 基本不发音。"},
+{en:"To go, please.",ipa:"/tə ɡoʊ pliz/",tip:"to 弱读 /tə/；for here 是「在这儿吃」，to go 是「打包带走」，成对记。"}],
+extra:{listening:2,reading:0,translateCn:"请给我一杯热茶。",translateEn:"Can I get a cup of hot tea, please?"}},
+{day:5,title:"有兼职，和同学另约时间",scene:"同学约你今晚六点见面，可你五点到八点要兼职上班。",goal:"说明自己没空的原因，并接受另约的时间。",
+lines:[
+{who:"other",en:"Are you free at six tonight?",cn:"你今晚六点有空吗？"},
+{who:"me",en:"Sorry, I work from five to eight.",cn:"不好意思，我五点到八点要上班。"},
+{who:"other",en:"How about tomorrow morning?",cn:"明天早上呢？"},
+{who:"me",en:"That works for me.",cn:"我可以。"}],
+variant:{task:"明早也没空，主动提议改到下午两点。",
+otherEn:"How about tomorrow morning?",otherCn:"明天早上呢？",
+refs:["How about two tomorrow afternoon?"],refCn:"明天下午两点怎么样？（也可以说 Sorry, I'm busy tomorrow morning. How about two in the afternoon?）"},
+pattern:"How about 加时间，就能问对方换到这个时间行不行。",
+words:[
+{w:"free",ipa:"/friː/",pos:"adj.",cn:"有空的；免费的",col:"Are you free? 你有空吗？"},
+{w:"tonight",ipa:"/təˈnaɪt/",pos:"adv./n.",cn:"今晚",col:"at six tonight 今晚六点"},
+{w:"work",ipa:"/wɝːk/",pos:"v./n.",cn:"工作；上班",col:"work from five to eight 五点到八点上班"},
+{w:"tomorrow",ipa:"/təˈmɑːr.oʊ/",pos:"adv./n.",cn:"明天",col:"tomorrow morning 明天早上"},
+{w:"morning",ipa:"/ˈmɔːr.nɪŋ/",pos:"n.",cn:"早上",col:"in the morning 在早上"}],
+phonTips:[
+{en:"Sorry, I work from five to eight.",ipa:"/ˈsɑː.ri aɪ wɝːk frəm faɪv tə eɪt/",tip:"from…to… 都弱读（/frəm/、/tə/）；work 的元音 /ɝː/ 舌头卷起，例词 bird。"},
+{en:"That works for me.",ipa:"/ðæt wɝːks fər mi/",tip:"works for me 是固定说法「对我行得通」；for 弱读 /fər/。"}],
+extra:{listening:1,reading:1,translateCn:"明天早上怎么样？",translateEn:"How about tomorrow morning?"}},
+{day:6,title:"健身房里轮流用器械",scene:"健身房里你想用一台器械，旁边有人正在用。",goal:"礼貌地问对方是否在用，并排上队。",
+lines:[
+{who:"me",en:"Are you using this?",cn:"你在用这台器械吗？"},
+{who:"other",en:"Yes, I have one set left.",cn:"对，我还剩一组。"},
+{who:"me",en:"Can I go next?",cn:"我能下一个用吗？"},
+{who:"other",en:"Sure!",cn:"当然可以！"}],
+variant:{task:"交换角色。别人问 Are you using this? 你还剩两组，告诉对方。",
+otherEn:"Are you using this?",otherCn:"你在用这台器械吗？",
+refs:["Yes, I have two sets left."],refCn:"对，我还剩两组。"},
+pattern:"剩一组用 one set left，剩两组用 two sets left。",
+words:[
+{w:"using",ipa:"/ˈjuː.zɪŋ/",pos:"v.",cn:"正在使用（use 的 -ing）",col:"Are you using this? 你在用这个吗？"},
+{w:"set",ipa:"/set/",pos:"n.",cn:"一组（健身）",col:"one set left 还剩一组"},
+{w:"left",ipa:"/left/",pos:"adj.",cn:"剩下的",col:"two sets left 还剩两组"},
+{w:"next",ipa:"/nekst/",pos:"adv.",cn:"下一个；接下来",col:"go next 下一个用"}],
+phonTips:[
+{en:"Are you using this?",ipa:"/ɑːr ju ˈjuː.zɪŋ ðɪs/",tip:"using 开头是 /j/（像「优」）；this 开头 /ð/ 舌尖轻咬齿间、声带振动，例词 the。"},
+{en:"Can I go next?",ipa:"/kən aɪ ɡoʊ nekst/",tip:"can 弱读 /kən/；next 结尾 /kst/ 三个辅音连着读，别加元音。"}],
+extra:{listening:0,reading:1,translateCn:"我能下一个用吗？",translateEn:"Can I go next?"}},
+{day:7,title:"和同学约去海边，确认集合地点和时间",scene:"同学约你明天去海边，你要确认在哪儿见、几点见。",goal:"确认集合地点和时间，没听清时请对方重复，最后道别。",
+lines:[
+{who:"other",en:"Let's go to the beach tomorrow.",cn:"明天一起去海边吧。"},
+{who:"me",en:"Sounds good! Where should we meet?",cn:"好呀！我们在哪儿见？"},
+{who:"other",en:"At the bus stop at nine fifteen.",cn:"九点十五在公交站见。"},
+{who:"me",en:"Sorry, could you say that again?",cn:"不好意思，能再说一遍吗？"},
+{who:"other",en:"Sure. At the bus stop at nine fifteen.",cn:"好。九点十五在公交站见。"},
+{who:"me",en:"Nine fifteen at the bus stop. See you then!",cn:"九点十五，公交站。到时见！"}],
+variant:{task:"独立挑战：隐藏英文。网站另播 Let's meet outside the library at ten. 请你先请求重复，听完再确认时间、地点并道别。",
+otherEn:"Let's meet outside the library at ten.",otherCn:"十点在图书馆外面见。（挑战时先只听，不看中文）",
+refs:["Sorry, could you say that again?","Ten o'clock outside the library. See you then!"],
+refCn:"不好意思，能再说一遍吗？/ 十点，图书馆外面。到时见！"},
+pattern:"Where should we meet? 问在哪儿见，把 Where 换成 When 就能问什么时候见。",
+words:[
+{w:"beach",ipa:"/biːtʃ/",pos:"n.",cn:"海滩",col:"go to the beach 去海边"},
+{w:"meet",ipa:"/miːt/",pos:"v.",cn:"见面；集合",col:"Where should we meet? 我们在哪儿见？"},
+{w:"bus",ipa:"/bʌs/",pos:"n.",cn:"公交车",col:"bus stop 公交站"},
+{w:"stop",ipa:"/stɑːp/",pos:"n./v.",cn:"车站；停下",col:"at the bus stop 在公交站"},
+{w:"outside",ipa:"/ˌaʊtˈsaɪd/",pos:"prep./adv.",cn:"在……外面",col:"outside the library 在图书馆外面"}],
+phonTips:[
+{en:"Sounds good! Where should we meet?",ipa:"/saʊndz ɡʊd wer ʃʊd wi miːt/",tip:"should 弱读 /ʃəd/ 也可以；meet 长音 /i/，和 sit 的短音 /ɪ/ 分开。"},
+{en:"Nine fifteen at the bus stop. See you then!",ipa:"/naɪn ˈfɪfˈtin æt ðə bʌs stɑːp si ju ðen/",tip:"fifteen 重音在后面（fif-TEEN），和 fifty 区分；then 开头 /ð/ 声带振动。"}],
+extra:{listening:3,reading:1,translateCn:"我们在哪儿见？",translateEn:"Where should we meet?"}}
+];

@@ -6,7 +6,7 @@ const Logic=require(path.join(root,"logic.js"));
 const sandbox={console};
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(root,"data.js"),"utf8")+
-  ";globalThis.__D={WORDS,PHONEMES,LETTERS,CONFUSE_PAIRS,PHON_QUIZ,PHON_AUDIO,READING,READING_GLOSS,TRANSLATE,CET4_MOCK,DAYS,GRAMMAR,LISTENING};",sandbox);
+  ";globalThis.__D={WORDS,PHONEMES,LETTERS,CONFUSE_PAIRS,PHON_QUIZ,PHON_AUDIO,READING,READING_GLOSS,TRANSLATE,CET4_MOCK,DAYS,GRAMMAR,LISTENING,DIALOGUES};",sandbox);
 const D=sandbox.__D;
 const appSrc=fs.readFileSync(path.join(root,"app.js"),"utf8");
 let pass=0,fail=0;
@@ -146,6 +146,113 @@ ok(appSrc.includes("待更新"),"未完成功能标待更新");
 ok(appSrc.includes("dailyPlan:{}")&&appSrc.includes("dayProgress:{}")&&appSrc.includes("rewarded:{}"),
   "新增字段有迁移默认值");
 ok(appSrc.includes("normalizeState"),"加载/导入走迁移归一化，不清旧记录");
+
+// 10 口语优先七天课数据完整（清单原文）
+eq(D.DIALOGUES.length,7,"口语七天课齐全");
+const dlgExpect=[
+  ["Class starts at eight forty.","Eight forty. Got it, thanks!"],
+  ["Hi, I'm Mia. Are you in my English class?","Nice to meet you, too!"],
+  ["Excuse me, where's the library?","Thanks!"],
+  ["What can I get you?","To go, please."],
+  ["Are you free at six tonight?","That works for me."],
+  ["Are you using this?","Sure!"],
+  ["Let's go to the beach tomorrow.","Nine fifteen at the bus stop. See you then!"]];
+D.DIALOGUES.forEach((d,i)=>{
+  eq(d.day,i+1,`第${i+1}天课次正确`);
+  ok(d.title&&d.scene&&d.goal,`第${d.day}天有标题/场景/目标`);
+  ok(d.lines.length>=4&&d.lines.every(l=>(l.who==="other"||l.who==="me")&&l.en&&l.cn),
+    `第${d.day}天台词齐全（对方/我+英文+中文）`);
+  ok(d.lines.some(l=>l.who==="me")&&d.lines.some(l=>l.who==="other"),`第${d.day}天双方台词都有`);
+  eq(d.lines[0].en,dlgExpect[i][0],`第${d.day}天首句与清单原文一致`);
+  eq(d.lines[d.lines.length-1].en,dlgExpect[i][1],`第${d.day}天末句与清单原文一致`);
+  ok(d.variant&&d.variant.task&&d.variant.refs.length&&d.variant.refCn,`第${d.day}天换一换+参考齐全`);
+  ok(d.pattern&&d.pattern.length>10,`第${d.day}天句型讲解齐全`);
+  ok(d.words.length>=4&&d.words.every(w=>w.w&&w.ipa&&w.pos&&w.cn&&w.col),`第${d.day}天对话词条可查（音标/词性/意思/搭配）`);
+  ok(d.phonTips.length>=2&&d.phonTips.every(t=>t.en&&t.ipa&&t.tip),`第${d.day}天关键句发音提示齐全`);
+  ok(D.LISTENING[d.extra.listening]&&D.READING[d.extra.reading]&&d.extra.translateEn,`第${d.day}天可选四级听力/阅读/翻译入口有效`);
+});
+eq(D.DIALOGUES[0].qa.a,"At eight forty.","第1天听后问答答案");
+eq(D.DIALOGUES[0].variant.otherEn,"Class starts at nine fifteen.","第1天换一换对方台词");
+eq(D.DIALOGUES[6].variant.refs,["Sorry, could you say that again?","Ten o'clock outside the library. See you then!"],
+  "第7天独立挑战参考回答");
+ok(D.DIALOGUES[0].pattern.includes("Could you speak more slowly?"),"第1天句型含清单例句");
+ok(D.DIALOGUES[5].pattern.includes("two sets left"),"第6天句型 one/two set(s) left");
+
+// 11 对话进度保存与隔天复习队列
+eq(Logic.dialogueCurrentDay(null,"2026-12-27",7),1,"新用户直达第1天对话");
+eq(Logic.dialogueCurrentDay({start:"",lessons:{}},"2026-12-27",7),1,"未开始过也是第1天");
+const dlg={start:"2026-12-27",lessons:{1:{step:4,turn:4,ratings:{},done:true,doneAt:"2026-12-27"}}};
+eq(Logic.dialogueCurrentDay(dlg,"2026-12-27",7),1,"当天完成第1天仍停在第1天（可复习）");
+eq(Logic.dialogueCurrentDay(dlg,"2026-12-28",7),2,"隔天进入第2天");
+const dlgBehind={start:"2026-12-27",lessons:{1:{step:2,turn:1,ratings:{},done:false}}};
+eq(Logic.dialogueCurrentDay(dlgBehind,"2026-12-30",7),1,"落下的旧课先补，不跳课");
+eq(Logic.lessonProg(dlgBehind,1).step,2,"进度按场景保存 step，刷新可继续");
+eq(Logic.lessonProg(dlgBehind,1).turn,1,"进度按轮次保存 turn");
+let dlg2={start:"2026-12-27",lessons:{}};
+Logic.applySelfRating(dlg2,1,1,"hint","2026-12-27");
+Logic.applySelfRating(dlg2,1,3,"again","2026-12-27");
+Logic.applySelfRating(dlg2,1,0,"can","2026-12-27");
+eq(Logic.dialogueReviewQueue(dlg2,"2026-12-27"),[],"当天标的句子当天不进复习队列");
+eq(Logic.dialogueReviewQueue(dlg2,"2026-12-28").map(x=>x.line),[1,3],
+  "隔天先复习「需要提示/再练一次」的句子");
+Logic.applySelfRating(dlg2,1,1,"can","2026-12-28");
+eq(Logic.dialogueReviewQueue(dlg2,"2026-12-29").map(x=>x.line),[3],
+  "重评「能自己说」后离开复习队列");
+eq(Logic.SPEAK_RATINGS,["can","hint","again"],"自评三档齐全");
+Logic.applySelfRating(dlg2,1,3,"bogus","2026-12-28");
+eq(dlg2.lessons[1].ratings[3].r,"again","非法自评值不写入");
+eq(Logic.hintText("Sorry, could you say that again?",1),"Sorry, could you …","提示先给句首");
+eq(Logic.hintText("Sorry, could you say that again?",2),"Sorry, could you say that again?","提示再给整句");
+
+// 12 首页入口不被测试阻挡（逻辑层+静态核对）
+eq(Logic.homeFirstStep(null,"2026-12-27",7),{view:"dialogue",day:1,blockedByTest:false},
+  "新用户首页第一步=第1天对话，不被测试阻挡");
+ok(appSrc.includes("开始今日对话"),"首页有「开始今日对话」入口");
+ok(!appSrc.includes('id="introTest"'),"首次进入不再弹水平测试挡住对话入口");
+ok(appSrc.includes("不用先做测试、学字母或背单词"),"首页明示对话不设前置条件");
+ok(appSrc.includes("先听")&&appSrc.includes("跟着说")&&appSrc.includes("轮到我")&&
+   appSrc.includes("换个说法")&&appSrc.includes("明天再练"),"五步流程齐全");
+ok(appSrc.includes("给点提示")&&appSrc.includes("听参考回答"),"轮到我有提示与参考回答");
+ok(appSrc.includes("能自己说")||appSrc.includes("RATING_LABEL"),"自评三档文案存在");
+ok(appSrc.includes("拒绝也没关系")||appSrc.includes("拒绝后照样继续"),"录音拒绝后能继续练习");
+ok(!appSrc.includes("发音分数")||appSrc.includes("没有发音分数")||appSrc.includes("无发音分数"),"无发音分数");
+
+// 13 拼写订正回归：kat 检查 -> 订正 -> cat 检查订正
+const flow=Logic.spellFlow("cat");
+const r1=flow.check("kat");
+eq([r1.right,r1.scoredNow,flow.phase],[false,true,"awaitRetry"],"输入 kat 检查：错、计分一次、进入待订正");
+eq(flow.check("kat").ignored,true,"首次检查连点被忽略，不重复计数");
+eq(flow.beginRetry(),true,"点「订正再拼一次」进入订正");
+const r2=flow.checkCorrection("cat");
+eq([r2.right,r2.scoredNow,flow.phase],[true,false,"done"],"订正输入 cat：拼对、成功反馈、不计分");
+eq(flow.scoredCount,1,"整个流程只计分一次");
+eq(flow.checkCorrection("cat").ignored,true,"订正成功后重复点击不重复计数");
+eq(flow.firstRight,false,"第一次错误保留在记录中");
+const flow2=Logic.spellFlow("cat");
+flow2.check("kat");flow2.beginRetry();
+eq(flow2.checkCorrection("kat").right,false,"订正仍拼错如实报错");
+eq(flow2.phase,"correction","订正拼错可继续订正");
+eq(flow2.checkCorrection("Cat").right,true,"订正大小写不敏感");
+ok(!appSrc.includes("rt.onclick"),"已移除 spellRetry 双重绑定（旧 bug 根源）");
+ok(appSrc.includes("订正正确"),"正确订正给成功反馈");
+
+// 14 语法完成打勾与下一课判定
+const gs1=Logic.grammarHomeState(D.GRAMMAR,{0:true,1:true});
+eq(gs1.done,[0,1],"已完成课列表（含主谓宾 idx1）");
+eq(gs1.next,2,"完成主谓宾后下一课=人称代词+be动词 idx2");
+ok(D.GRAMMAR[1].title.includes("主语、谓语、宾语")&&D.GRAMMAR[2].title.includes("人称代词"),
+  "idx1 主谓宾 / idx2 人称代词+be 与清单一致");
+eq(Logic.grammarHomeState(D.GRAMMAR,{}).next,0,"没学过时下一课是第一节");
+eq(Logic.grammarHomeState(D.GRAMMAR,Object.fromEntries(D.GRAMMAR.map((_,i)=>[i,true]))).next,null,
+  "全部完成无下一课");
+ok(appSrc.includes("grammarHomeState"),"首页/目录共用同一语法进度判定（刷新一致）");
+ok(appSrc.includes("下一课"),"未完成课显示为下一课、不打勾");
+
+// 15 兼容与缓存
+ok(appSrc.includes("dialogue:{start:\"\",lessons:{}}"),"dialogue 新增字段有迁移默认值");
+const swSrc=fs.readFileSync(path.join(root,"sw.js"),"utf8");
+ok(swSrc.includes("bloom-v4"),"SW 缓存已升版本");
+ok(swSrc.includes("网络优先"),"SW 网络优先，旧缓存能更新到新课程");
 
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
 process.exit(fail?1:0);

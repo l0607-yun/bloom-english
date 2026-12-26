@@ -17,7 +17,8 @@ const DEFAULT_STATE=()=>({
   dailyPlan:{}, // date -> {review:[],fresh:[],freshPos,pos,mode} 当天新词名单/位置，刷新不改变配额
   dayProgress:{}, // day -> {phon,words,grammar,listening,reading,dictation,quiz} 日课完成情况
   rewarded:{}, // 一次性成长值发放记录，防重复计奖
-  dayStart:"" // 7天日课起始日
+  dayStart:"", // 7天日课起始日
+  dialogue:{start:"",lessons:{}} // 口语优先七天课：起始日 + 每课 {step,turn,ratings,done,doneAt}
 });
 function normalizeState(raw){
   const st=Object.assign(DEFAULT_STATE(),raw&&typeof raw==="object"?raw:{});
@@ -25,6 +26,8 @@ function normalizeState(raw){
   st.kkCourse=Object.assign({text:"",pct:0},st.kkCourse||{});
   st.liuCourse=Object.assign({text:"",pct:0},st.liuCourse||{});
   ["words","checkins","studySec","tasks","moduleStats","lessonsDone","diary","phonLearned","listeningDone","readingDone","dailyPlan","dayProgress","rewarded"].forEach(k=>{if(!st[k]||typeof st[k]!=="object")st[k]={};});
+  st.dialogue=Object.assign({start:"",lessons:{}},st.dialogue&&typeof st.dialogue==="object"?st.dialogue:{});
+  if(!st.dialogue.lessons||typeof st.dialogue.lessons!=="object")st.dialogue.lessons={};
   ["customWords","wrong","scores"].forEach(k=>{if(!Array.isArray(st[k]))st[k]=[];});
   return st;
 }
@@ -86,7 +89,7 @@ async function startRec(btn){try{
   recorder.ondataavailable=e=>recChunks.push(e.data);
   recorder.onstop=()=>{stream.getTracks().forEach(t=>t.stop());recUrl=URL.createObjectURL(new Blob(recChunks,{type:recorder.mimeType||"audio/webm"}));toast("录音完成，点「回放我的录音」听");};
   recorder.start();btn.textContent="■ 停止录音";btn.dataset.rec="1";
-}catch(e){toast("没有麦克风权限，请在浏览器设置里允许麦克风");}}
+}catch(e){toast("没拿到麦克风权限也没关系，不录音一样能跟读练习");}}
 function stopRec(btn){if(recorder&&recorder.state==="recording")recorder.stop();btn.textContent="● 开始录音";delete btn.dataset.rec;}
 function playRec(){if(!recUrl){toast("还没有录音，先录一段");return;}new Audio(recUrl).play();}
 function recHTML(origText){return `<div class="btn-row">
@@ -165,8 +168,9 @@ function completeTask(id){
 }
 // ---------- 导航 ----------
 let currentView="home";
+let dlgTimer=null; // 对话课跟读间隔计时，离开页面时清理
 const NAV_VIEWS=["home","phonetics","words","grammar","me"];
-function go(view,arg){stopSpeak();currentView=view;
+function go(view,arg){stopSpeak();clearInterval(dlgTimer);dlgTimer=null;currentView=view;
   $$("#tabbar .tab").forEach(b=>b.classList.toggle("active",b.dataset.nav===view||(view!=="home"&&!NAV_VIEWS.includes(view)&&b.dataset.nav==="me")));
   moveIndicator();
   const app=$("#app");app.innerHTML="";const v=document.createElement("div");v.className="view";app.appendChild(v);
@@ -219,10 +223,24 @@ VIEWS.home=function(v){
   if(S.settings.examDate){const diff=Math.ceil((new Date(S.settings.examDate)-new Date(todayStr()))/864e5);
     countdown=diff>0?`距离四级考试还有 <b>${diff}</b> 天`:diff===0?"今天就是考试日，加油！":"考试日期已过，可在设置里更新";}
   const nextTask=tasks.find(t=>!t.done);
+  const first=BloomLogic.homeFirstStep(S.dialogue,todayStr(),DIALOGUES.length);
+  const dlg=DIALOGUES[first.day-1],dlgProg=BloomLogic.lessonProg(S.dialogue,first.day);
+  const reviewQ=BloomLogic.dialogueReviewQueue(S.dialogue,todayStr());
+  const stepNames=["先听","跟着说","轮到我","换个说法","明天再练"];
   v.innerHTML=`
-  <div class="hero">
-    <div class="sub">${dateStr}</div>
+  <div class="hero dlg-hero">
+    <div class="sub">${dateStr} · 口语优先 · 约 15 分钟</div>
     <h1>${greet}${S.settings.nickname?"，"+esc(S.settings.nickname):""} ✿</h1>
+    <p style="margin:.3em 0"><span class="chip">第 ${dlg.day} 天</span><b>${esc(dlg.title)}</b></p>
+    <p class="sub" style="margin:.2em 0">场景：${esc(dlg.scene)}<br>今天要做成的一件事：<b>${esc(dlg.goal)}</b></p>
+    ${reviewQ.length?`<p class="sub">先复习之前标了「需要提示/再练一次」的 ${reviewQ.length} 句，再进入今天的情境。</p>`:""}
+    <div class="btn-row">
+      <button class="btn dlg-start" data-act="go" data-view="dialogue" data-arg="${dlg.day}">${dlgProg.done?"复习今日对话":(dlgProg.step||dlgProg.turn)?"继续练习（"+stepNames[dlgProg.step||0]+"）":"开始今日对话"}</button>
+      <button class="btn ghost" data-act="go" data-view="dialogue">七天对话课</button>
+    </div>
+    <p class="sub">不用先做测试、学字母或背单词，点一次就能听见对方说话。</p>
+  </div>
+  <div class="hero" style="margin-top:14px">
     <p style="margin:.3em 0">“${esc(sent[0])}”<button class="speak-btn" data-act="speak" data-text="${esc(sent[0])}">▶ 听发音</button><br><span class="sub">${esc(sent[1])}</span></p>
     <p class="sub">${countdown}</p>
     <div class="progress" style="margin:12px 0"><i style="width:${tp.total?tp.done/tp.total*100:0}%"></i></div>
@@ -254,9 +272,17 @@ VIEWS.home=function(v){
     <div class="progress" style="margin:8px 0"><i style="width:${doneN/7*100}%"></i></div>
     <button class="btn small" data-act="go" data-view="days" data-arg="${day.day}">打开今天的日课</button>
     <button class="btn ghost small" data-act="go" data-view="days">全部 7 天 / 补学</button></div>`;})()}
+  ${(()=>{const gs=BloomLogic.grammarHomeState(GRAMMAR,S.lessonsDone);
+    return `<div class="card"><b>语法进度</b>
+    ${gs.done.length?gs.done.map(i=>`<div class="line-row"><span>✓ ${esc(GRAMMAR[i].title)}</span><span class="chip green">已完成</span></div>`).join("")
+      :'<p class="sub">还没有完成的语法课。</p>'}
+    ${gs.next!==null?`<div class="line-row"><span>${esc(GRAMMAR[gs.next].title)}</span>
+      <span><span class="chip">下一课</span><button class="btn ghost small" data-act="go" data-view="grammar" data-arg="${gs.next}">去学</button></span></div>`
+      :'<p class="sub">完整语法课已全部完成 ✿</p>'}
+    </div>`;})()}
   <h2>学习模块</h2>
   <div class="grid">
-    ${[["days","✿","7天日课","每天一课"],["phonetics","♪","音标","KK + IPA"],["words","✿","单词","每日新词"],["grammar","✎","语法","从零开始"],["listening","🎧","听力","分级训练"],["speaking","❀","口语","场景跟读"],["reading","📖","阅读","点词查义"],["writing","✉","写作","日记造句"],["translate","⇄","翻译","句子练习"],["cet4","🎓","四级专区","原创模拟题"],["wrong","✗","错题本",S.wrong.length+" 道待复习"],["stats","🌱","统计花园","成长记录"],["settings","⚙","设置","目标与数据"]].map(([view,ico,name,sub])=>`
+    ${[["dialogue","❀","今日对话","口语优先"],["days","✿","7天日课","每天一课"],["phonetics","♪","音标","KK + IPA"],["words","✿","单词","每日新词"],["grammar","✎","语法","从零开始"],["listening","🎧","听力","分级训练"],["speaking","❀","口语","场景跟读"],["reading","📖","阅读","点词查义"],["writing","✉","写作","日记造句"],["translate","⇄","翻译","句子练习"],["cet4","🎓","四级专区","原创模拟题"],["wrong","✗","错题本",S.wrong.length+" 道待复习"],["stats","🌱","统计花园","成长记录"],["settings","⚙","设置","目标与数据"]].map(([view,ico,name,sub])=>`
     <button class="tile" data-act="go" data-view="${view}"><span class="t-ico">${ico}</span>${name}<small>${sub}</small></button>`).join("")}
   </div>
   ${S.testResult?`<div class="card"><b>我的水平测试</b><p class="sub">得分 ${S.testResult.score}/${S.testResult.total} · 薄弱项：${esc(S.testResult.weak.join("、")||"暂无明显短板")}</p><button class="btn ghost small" data-act="go" data-view="test">重新测试</button></div>`
@@ -556,24 +582,38 @@ VIEWS.words=function(v){
         :`<p>听发音，拼写单词（${esc(w.cn)} ${esc(w.ipa)}）</p><button class="btn small" data-act="speak" data-text="${esc(w.w)}">▶ 听发音</button>`}
         <label class="f">输入英文单词</label><input type="text" id="spellInput" autocomplete="off" autocapitalize="none">
         <div class="btn-row"><button class="btn" id="spellCheck">检查</button></div><div id="spellFb"></div></div>`;
+      const flow=BloomLogic.spellFlow(w.w);
       $("#spellCheck",v).addEventListener("click",()=>{
         const val=$("#spellInput",v).value.trim();
-        const right=val.toLowerCase()===w.w.toLowerCase();
-        if(!scored){
-          scored=true;$("#spellCheck",v).disabled=true;$("#spellInput",v).disabled=true;
-          const srs=answer(w,right,{type:isFill?"fill":"spell",q:isFill?`例句填空：${prompt}（${w.cn}）`:`拼写：${w.cn} ${w.ipa}`,
-            options:[],why:`正确拼写是 ${w.w} ${w.ipa}，${w.cn}。`,listenText:isFill?"":w.w,userAnswer:val});
-          $("#spellFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"拼对了 ✓":"不对，正确拼写是 <b>"+esc(w.w)+"</b>"} ${esc(w.ipa)} ${esc(w.cn)} · 下次复习：<b>${srs?srs.due:""}</b></div>
-          ${right?"":'<button class="btn ghost" id="spellRetry">订正：再拼一次（不计分）</button>'} <button class="btn" id="spellNext">下一个</button>`;
-          $("#spellNext",v).addEventListener("click",next);
-          const rt=$("#spellRetry",v);
-          if(rt)rt.addEventListener("click",()=>{ // 订正可反复，不计分、不推进 SRS
+        const res=flow.check(val);
+        if(res.ignored)return; // 同一次作答只计分一次，连点无效
+        scored=true;$("#spellCheck",v).disabled=true;$("#spellInput",v).disabled=true;
+        const right=res.right;
+        const srs=answer(w,right,{type:isFill?"fill":"spell",q:isFill?`例句填空：${prompt}（${w.cn}）`:`拼写：${w.cn} ${w.ipa}`,
+          options:[],why:`正确拼写是 ${w.w} ${w.ipa}，${w.cn}。`,listenText:isFill?"":w.w,userAnswer:val});
+        $("#spellFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"拼对了 ✓":"不对，你写的是 <b>"+esc(val)+"</b>，正确拼写是 <b>"+esc(w.w)+"</b>（第一次错误已留在错题本）"} ${esc(w.ipa)} ${esc(w.cn)} · 下次复习：<b>${srs?srs.due:""}</b></div>
+        ${right?"":'<button class="btn ghost" id="spellRetry">订正：再拼一次（不计分）</button><div id="spellRetryFb"></div>'} <button class="btn" id="spellNext">下一个</button>`;
+        $("#spellNext",v).addEventListener("click",next);
+        const rt=$("#spellRetry",v);
+        if(rt)rt.addEventListener("click",()=>{ // 单一处理函数按状态机分发，绝不先清空再读
+          if(flow.phase==="awaitRetry"){
+            flow.beginRetry();
             $("#spellInput",v).disabled=false;$("#spellInput",v).value="";$("#spellInput",v).focus();
             rt.textContent="检查订正";
-            rt.onclick=()=>{const v2=$("#spellInput",v).value.trim().toLowerCase();
-              toast(v2===w.w.toLowerCase()?"订正正确 ✓（不计分）":"还不对，正确拼写是 "+w.w);};
-          });
-        }
+            $("#spellRetryFb",v).innerHTML='<p class="sub">照着正确拼写再拼一次，拼完点「检查订正」。</p>';
+          }else if(flow.phase==="correction"){
+            const v2=$("#spellInput",v).value.trim(); // 先读输入
+            const r2=flow.checkCorrection(v2);
+            if(r2.right){
+              $("#spellInput",v).disabled=true;rt.disabled=true;
+              $("#spellRetryFb",v).innerHTML='<div class="feedback">订正正确 ✓ 就是 <b>'+esc(w.w)+'</b>（订正不计分、不推进复习）</div>';
+            }else{
+              $("#spellRetryFb",v).innerHTML='<div class="feedback bad">还不对，你写的是 <b>'+esc(v2)+'</b>，正确拼写是 <b>'+esc(w.w)+'</b>，再试一次。</div>';
+              $("#spellInput",v).focus();$("#spellInput",v).select();
+            }
+          }
+          // phase=done 时重复点击不做任何事、不重复计数
+        });
       });
     }else{
       const others=shuffle(WORDS.filter(x=>x.w!==w.w)).slice(0,3);
@@ -610,7 +650,8 @@ VIEWS.grammar=function(v,arg){
         GRAMMAR.findIndex(g=>g.stage===t.stage&&g.title.includes(name.replace("（目录）","").slice(0,4))):-1;
       const lesson=GRAMMAR.find(g=>g.stage===t.stage&&name.replace("（目录）","").split("：")[0]&&g.title.startsWith(name.replace("（目录）","").split("：")[0].slice(0,3)));
       const idx=lesson?GRAMMAR.indexOf(lesson):-1;
-      return `<div class="line-row"><span>${esc(name)} ${idx>=0&&S.lessonsDone[idx]?"<span class='chip green'>✓ 已完成</span>":""}</span>
+      const gNext=BloomLogic.grammarHomeState(GRAMMAR,S.lessonsDone).next;
+      return `<div class="line-row"><span>${idx>=0&&S.lessonsDone[idx]?"✓ ":""}${esc(name)} ${idx>=0&&S.lessonsDone[idx]?"<span class='chip green'>已完成</span>":idx>=0&&idx===gNext?"<span class='chip'>下一课</span>":""}</span>
       ${idx>=0?`<button class="btn ghost small" data-lesson="${idx}">学习</button>`:`<span class="sub">待更新</span>`}</div>`;}).join("")}</div>`).join("")}`;
   $$("[data-lesson]",v).forEach(b=>b.addEventListener("click",()=>go("grammar",b.dataset.lesson)));
 };
@@ -776,6 +817,8 @@ VIEWS.speaking=function(v,arg){
     $("#spOrig",v).addEventListener("click",()=>speak(s.lines[+$("#spRecIdx",v).value][0]));
     return;}
   v.innerHTML=`<h1>口语训练</h1><p class="sub">真实生活场景，逐句跟读 + 录音回放。无发音评分，自己对比原音。</p>
+  <div class="card"><b>口语优先七天课</b><p class="sub">每天一段日常对话：先听、跟着说、轮到我、换个说法、明天再练。</p>
+  <button class="btn small" data-act="go" data-view="dialogue">开始今日对话</button></div>
   <div class="grid">${SPEAKING.map((s,i)=>`<button class="tile" data-scene="${i}"><span class="t-ico">❀</span>${esc(s.scene)}<small>${s.lines.length} 句对话</small></button>`).join("")}</div>
   <div class="card"><b>更多场景</b><p class="sub">机场旅行、酒店入住、健身房、工作面试、日常聊天将在后续版本加入。</p></div>`;
   $$("[data-scene]",v).forEach(b=>b.addEventListener("click",()=>go("speaking",b.dataset.scene)));
@@ -1082,6 +1125,333 @@ function dayDetail(v,dayNum){
     $("#dayQuizFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"答对了 ✓":"答错了"} ${esc(d.quiz[3])}</div>`;
     mark("quiz");}));
 }
+// ---------- 口语优先七天课 ----------
+const DLG_STEPS=["先听","跟着说","轮到我","换个说法","明天再练"];
+const RATING_LABEL={can:"能自己说",hint:"需要提示",again:"再练一次"};
+function dlgProg(day){
+  if(!S.dialogue.start){S.dialogue.start=todayStr();}
+  const p=S.dialogue.lessons[day]=Object.assign({step:0,turn:0,followIdx:0,ratings:{},done:false,doneAt:"",variantDone:false},
+    S.dialogue.lessons[day]||{});
+  if(!p.ratings||typeof p.ratings!=="object")p.ratings={};
+  save();return p;
+}
+function speakEnd(text,opts,onend){try{stopSpeak();utter(text,opts||{},speakToken,onend);}
+  catch(e){toast("此浏览器不支持语音合成");if(onend)onend();}}
+VIEWS.dialogue=function(v,arg){
+  if(arg===undefined||arg===null||arg===""){
+    const cur=BloomLogic.dialogueCurrentDay(S.dialogue,todayStr(),DIALOGUES.length);
+    const q=BloomLogic.dialogueReviewQueue(S.dialogue,todayStr());
+    v.innerHTML=`<h1>口语优先七天课</h1><p class="sub">每天约 15 分钟一段对话：先听、跟着说、轮到我、换个说法、明天再练。不用先做测试或背单词。</p>
+    ${q.length?`<div class="card"><b>先复习 ${q.length} 句</b><p class="sub">这些是之前标了「需要提示/再练一次」的句子，打开今天的课先复习它们。</p>
+    <button class="btn small" data-act="go" data-view="dialogue" data-arg="${cur}">去复习并开始第 ${cur} 天</button></div>`:""}
+    ${DIALOGUES.map(d=>{const p=BloomLogic.lessonProg(S.dialogue,d.day);
+      return `<div class="card"><span class="chip ${p.done?"green":""}">${p.done?"✓ 已完成":d.day===cur?"今天":"第 "+d.day+" 天"}</span>
+      <h3 style="margin:.4em 0">第 ${d.day} 天 · ${esc(d.title)}</h3>
+      <p class="sub">${esc(d.scene)}<br>目标：${esc(d.goal)}${p.step&&!p.done?"<br>进度："+DLG_STEPS[p.step]:""}</p>
+      <button class="btn ${d.day===cur?"":"ghost"} small" data-dlg-day="${d.day}">${p.done?"复习这一课":p.step||p.turn?"继续练习":"开始这一课"}</button></div>`;}).join("")}
+    <div class="card"><b>后续内容</b><p class="sub">第 8 天起的对话课：<b>待更新</b>。音标、词汇、语法、四级入口都在首页，随时可以查。</p></div>`;
+    $$("[data-dlg-day]",v).forEach(b=>b.addEventListener("click",()=>go("dialogue",b.dataset.dlgDay)));
+    return;
+  }
+  const lesson=DIALOGUES[+arg-1];if(!lesson)return go("dialogue");
+  const prog=dlgProg(lesson.day);
+  let hintLevel=0,showEn=false,showCn=false,refShown=false,patternShown=!!prog.variantDone;
+  const meLines=lesson.lines.map((l,i)=>({...l,i})).filter(l=>l.who==="me");
+  function saveProg(){save();}
+  function phonTipHTML(en){
+    const t=lesson.phonTips.find(x=>x.en===en);if(!t)return "";
+    return `<div class="phon-tip" hidden><p class="sub">美式音标 ${esc(t.ipa)}<br>${esc(t.tip)}</p></div>
+    <button class="speak-btn" data-phontip>发音提示</button>`;
+  }
+  function bindPhonTips(root){
+    $$("[data-phontip]",root).forEach(b=>b.addEventListener("click",()=>{
+      const box=b.parentElement.querySelector(".phon-tip");if(box)box.hidden=!box.hidden;}));
+  }
+  function reviewCardHTML(){
+    const q=BloomLogic.dialogueReviewQueue(S.dialogue,todayStr());
+    if(!q.length)return "";
+    return `<div class="card" id="reviewCard"><b>先复习之前的句子（${q.length}）</b>
+    <p class="sub">听一遍、自己说一遍，再重新选一次。选「能自己说」后这句就离开复习队列。</p>
+    ${q.map((it,qi)=>{const l=DIALOGUES[it.day-1].lines[it.line];
+      return `<div class="line-row"><span>第 ${it.day} 天 · ${esc(l.cn)}<br><span class="sub">${esc(l.en)}</span></span>
+      <span><button class="speak-btn" data-review-play="${qi}">▶ 听</button></span></div>
+      <div class="btn-row">${Object.entries(RATING_LABEL).map(([r,label])=>
+        `<button class="btn ghost small" data-review-rate="${qi}|${r}">${label}</button>`).join("")}</div>`;}).join("")}
+    </div>`;
+  }
+  function bindReview(){
+    const q=BloomLogic.dialogueReviewQueue(S.dialogue,todayStr());
+    $$("[data-review-play]",v).forEach(b=>b.addEventListener("click",()=>{
+      const it=q[+b.dataset.reviewPlay];speak(DIALOGUES[it.day-1].lines[it.line].en);}));
+    $$("[data-review-rate]",v).forEach(b=>b.addEventListener("click",()=>{
+      const [qi,r]=b.dataset.reviewRate.split("|");const it=q[+qi];
+      BloomLogic.applySelfRating(S.dialogue,it.day,it.line,r,todayStr());save();
+      toast(r==="can"?"好，这句过关了 ✿":"已记录，明天再复习这句");render();}));
+  }
+  function wordsCardHTML(){
+    return `<div class="card"><b>今天对话里的词</b><p class="sub">点词听发音、看词性意思和搭配。</p>
+    <div>${lesson.words.map((w,i)=>`<button class="chip chip-btn" data-dlg-word="${i}">▶ ${esc(w.w)}</button>`).join("")}</div>
+    <div id="dlgWordInfo"></div></div>`;
+  }
+  function bindWords(){
+    $$("[data-dlg-word]",v).forEach(b=>b.addEventListener("click",()=>{
+      const w=lesson.words[+b.dataset.dlgWord];
+      $("#dlgWordInfo",v).innerHTML=`<div class="feedback"><b>${esc(w.w)}</b> ${esc(w.ipa)} ${esc(w.pos)} <b>${esc(w.cn)}</b>
+      <button class="speak-btn" data-act="speak" data-text="${esc(w.w)}">▶ 发音</button>
+      <br><span class="sub">搭配：${esc(w.col)}</span></div>`;
+      speak(w.w);}));
+  }
+  function extraCardHTML(){
+    const ex=lesson.extra;
+    return `<div class="card"><b>可选加练（同一场景）</b><p class="sub">时间充裕时再做，不做也不影响今天的对话。</p>
+    <div class="btn-row">
+      <button class="btn ghost small" data-act="go" data-view="listening" data-arg="${ex.listening}">四级听力预备：${esc(LISTENING[ex.listening].title)}</button>
+      <button class="btn ghost small" data-act="go" data-view="reading" data-arg="${ex.reading}">短阅读：${esc(READING[ex.reading].title)}</button>
+      <button class="btn ghost small" data-act="go" data-view="cet4">四级专区</button>
+    </div>
+    <p class="sub">翻译一句：${esc(ex.translateCn)}
+    <button class="speak-btn" id="extraTrBtn">看参考译文</button></p>
+    <div id="extraTr"></div></div>`;
+  }
+  function bindExtra(){
+    const b=$("#extraTrBtn",v);
+    if(b)b.addEventListener("click",()=>{
+      $("#extraTr",v).innerHTML=`<div class="feedback">${esc(lesson.extra.translateEn)}
+      <button class="speak-btn" data-act="speak" data-text="${esc(lesson.extra.translateEn)}">▶ 听</button></div>`;});
+  }
+  function stepNavHTML(){
+    return `<div class="seg" id="dlgSteps">${DLG_STEPS.map((n,i)=>
+      `<button data-step="${i}" class="${prog.step===i?"active":""}">${i+1}. ${n}</button>`).join("")}</div>
+    <div class="progress" style="margin:8px 0"><i style="width:${prog.done?100:(prog.step)/5*100}%"></i></div>`;
+  }
+  function gotoStep(i){prog.step=Math.max(0,Math.min(4,i));hintLevel=0;refShown=false;saveProg();render();}
+  function render(){
+    clearInterval(dlgTimer);dlgTimer=null;
+    v.innerHTML=`<button class="btn ghost small" data-act="go" data-view="dialogue">← 七天对话课</button>
+    <h1>第 ${lesson.day} 天 · ${esc(lesson.title)}</h1>
+    <p class="sub">场景：${esc(lesson.scene)}<br>今天要做成的一件事：<b>${esc(lesson.goal)}</b>${prog.done?" · ✓ 已完成":""}</p>
+    ${prog.step===0?reviewCardHTML():""}
+    ${stepNavHTML()}
+    <div id="dlgBody"></div>
+    ${wordsCardHTML()}
+    ${extraCardHTML()}`;
+    $$("#dlgSteps button",v).forEach(b=>b.addEventListener("click",()=>gotoStep(+b.dataset.step)));
+    bindReview();bindWords();bindExtra();
+    [stepListen,stepFollow,stepRole,stepVariant,stepRate][prog.step]($("#dlgBody",v));
+  }
+  // 第一步：先听
+  function stepListen(body){
+    body.innerHTML=`<div class="card"><b>1. 先听（约 2 分钟）</b>
+    <p>${esc(lesson.scene)}先听整段对话，不用看英文，听懂大意就行。可以不限次数重听。</p>
+    <div class="btn-row">
+      <button class="btn" id="playAllDlg">▶ 播放整段对话</button>
+      <button class="btn ghost" id="stopDlg">■ 停止</button>
+      <button class="btn ghost" id="toggleDlgEn">${showEn?"隐藏英文":"展开英文"}</button>
+      <button class="btn ghost" id="toggleDlgCn">${showCn?"隐藏中文":"展开中文"}</button>
+    </div>
+    <div id="dlgLines">${lesson.lines.map(l=>`<div class="line-row"><span>
+      <span class="chip ${l.who==="me"?"green":""}">${l.who==="me"?"我":"对方"}</span>
+      ${showEn?`<span class="en">${esc(l.en)}</span>`:'<span class="sub">（英文已隐藏，先听）</span>'}
+      ${showCn?`<br><span class="sub">${esc(l.cn)}</span>`:""}</span>
+      <button class="speak-btn" data-line-play="${esc(l.en)}">▶</button></div>`).join("")}</div>
+    ${lesson.qa?`<div class="ex"><b>听后问答</b><br>
+      <button class="btn ghost small" id="qaPlay">▶ 听问题</button>
+      <span class="sub">${esc(lesson.qa.qcn)}</span>
+      <div class="btn-row"><button class="btn ghost small" id="qaShow">看答案</button></div>
+      <div id="qaAns"></div></div>`:""}
+    <div class="btn-row"><button class="btn" id="toFollow">听懂大意了，下一步：跟着说</button></div></div>`;
+    $("#playAllDlg",body).addEventListener("click",()=>
+      speakSeq(lesson.lines.map(l=>({text:l.en})),{gap:650}));
+    $("#stopDlg",body).addEventListener("click",stopSpeak);
+    $("#toggleDlgEn",body).addEventListener("click",()=>{showEn=!showEn;render();});
+    $("#toggleDlgCn",body).addEventListener("click",()=>{showCn=!showCn;render();});
+    $$("[data-line-play]",body).forEach(b=>b.addEventListener("click",()=>speak(b.dataset.linePlay)));
+    const qa=$("#qaPlay",body);
+    if(qa){qa.addEventListener("click",()=>speak(lesson.qa.q));
+      $("#qaShow",body).addEventListener("click",()=>{
+        $("#qaAns",body).innerHTML=`<div class="feedback">${esc(lesson.qa.q)}<br><b>${esc(lesson.qa.a)}</b>（${esc(lesson.qa.acn)}）
+        <button class="speak-btn" data-act="speak" data-text="${esc(lesson.qa.a)}">▶ 听答案</button></div>`;});}
+    $("#toFollow",body).addEventListener("click",()=>gotoStep(1));
+  }
+  // 第二步：跟着说
+  function stepFollow(body){
+    const idx=Math.min(prog.followIdx||0,lesson.lines.length-1);
+    const l=lesson.lines[idx];
+    body.innerHTML=`<div class="card"><b>2. 跟着说（约 3 分钟）</b>
+    <p class="sub">第 ${idx+1}/${lesson.lines.length} 句 · ${l.who==="me"?"我的台词":"对方的台词"}。听一句，播完后留 5 秒，你跟着说一遍。</p>
+    <p style="font-size:1.2rem"><b>${esc(l.en)}</b><br><span class="sub">${esc(l.cn)}</span></p>
+    ${phonTipHTML(l.en)}
+    <div class="btn-row">
+      <button class="btn" id="followPlay">▶ 正常语速</button>
+      <button class="btn ghost" id="followSlow">🐢 慢速</button>
+      <button class="btn ghost" id="followAgain">↻ 再听一次</button>
+      <button class="btn ghost" id="followPause" disabled>⏸ 暂停等待</button>
+    </div>
+    <p class="sub" id="followWait">点播放，播完开始跟读倒计时。</p>
+    <div class="btn-row">
+      <button class="btn ghost" id="followPrev" ${idx===0?"disabled":""}>上一句</button>
+      ${idx+1<lesson.lines.length?`<button class="btn" id="followNext">下一句</button>`
+        :`<button class="btn" id="followDone">跟读完了，下一步：轮到我</button>`}
+    </div>
+    <div class="card" style="box-shadow:none"><b>录音可选</b>
+      <div class="btn-row"><button class="btn ghost small" data-act="rec">● 开始录音</button>
+      <button class="btn ghost small" data-act="playrec">▶ 回放我的录音</button>
+      <button class="btn ghost small" data-act="speak" data-text="${esc(l.en)}">▶ 原音对比</button></div>
+      <p class="sub">只在你点录音时才申请麦克风权限；拒绝也没关系，不录音一样能练。没有发音分数，自己对比原音听。</p></div>
+    </div>`;
+    bindPhonTips(body);
+    let waitLeft=0,paused=false;
+    function startWait(){
+      clearInterval(dlgTimer);waitLeft=5;paused=false;
+      const pb=$("#followPause",body);pb.disabled=false;pb.textContent="⏸ 暂停等待";
+      const tick=()=>{const w=$("#followWait",body);if(!w){clearInterval(dlgTimer);return;}
+        w.textContent=paused?`已暂停，剩 ${waitLeft} 秒，说完点继续。`:`跟读时间：剩 ${waitLeft} 秒，大声说出来。`;};
+      tick();
+      dlgTimer=setInterval(()=>{if(paused)return;waitLeft--;
+        if(waitLeft<=0){clearInterval(dlgTimer);dlgTimer=null;
+          const w=$("#followWait",body);if(w)w.textContent="说完了？可以再听一次，或去下一句。";
+          const pb2=$("#followPause",body);if(pb2)pb2.disabled=true;return;}
+        tick();},1000);
+    }
+    const play=slow=>speakEnd(l.en,{slow},startWait);
+    $("#followPlay",body).addEventListener("click",()=>play(false));
+    $("#followSlow",body).addEventListener("click",()=>play(true));
+    $("#followAgain",body).addEventListener("click",()=>play(false));
+    $("#followPause",body).addEventListener("click",e=>{
+      paused=!paused;e.target.textContent=paused?"▶ 继续等待":"⏸ 暂停等待";});
+    const prev=$("#followPrev",body);
+    if(prev)prev.addEventListener("click",()=>{prog.followIdx=idx-1;saveProg();render();});
+    const nx=$("#followNext",body);
+    if(nx)nx.addEventListener("click",()=>{prog.followIdx=idx+1;saveProg();render();});
+    const dn=$("#followDone",body);
+    if(dn)dn.addEventListener("click",()=>gotoStep(2));
+  }
+  // 第三步：轮到我
+  function stepRole(body){
+    const turn=Math.min(prog.turn||0,lesson.lines.length);
+    if(turn>=lesson.lines.length){
+      body.innerHTML=`<div class="card"><b>3. 轮到我（约 5 分钟）</b>
+      <p>整段对话接完了 ✿ 下一步换个说法再练一次。</p>
+      <div class="btn-row"><button class="btn ghost" id="roleRestart">再接一遍</button>
+      <button class="btn" id="roleDone">下一步：换个说法</button></div></div>`;
+      $("#roleRestart",body).addEventListener("click",()=>{prog.turn=0;saveProg();render();});
+      $("#roleDone",body).addEventListener("click",()=>gotoStep(3));
+      return;
+    }
+    const l=lesson.lines[turn];
+    const history=lesson.lines.slice(0,turn).map(x=>
+      `<div class="line-row"><span><span class="chip ${x.who==="me"?"green":""}">${x.who==="me"?"我":"对方"}</span> ${esc(x.en)}</span></div>`).join("");
+    if(l.who==="other"){
+      body.innerHTML=`<div class="card"><b>3. 轮到我（约 5 分钟）</b>
+      <p class="sub">网站扮演对方，只播对方的台词。先听，听完点继续。</p>
+      ${history}
+      <p><span class="chip">对方</span> <span class="sub">（先听，不看英文）</span></p>
+      <div class="btn-row">
+        <button class="btn" id="rolePlay">▶ 听对方说</button>
+        <button class="btn ghost" id="roleSlow">🐢 慢速再听</button>
+        <button class="btn ghost" id="roleShow">看英文和中文</button>
+      </div><div id="roleText"></div>
+      <div class="btn-row"><button class="btn" id="roleNext">听完了，继续</button></div></div>`;
+      $("#rolePlay",body).addEventListener("click",()=>speak(l.en));
+      $("#roleSlow",body).addEventListener("click",()=>speak(l.en,{slow:true}));
+      $("#roleShow",body).addEventListener("click",()=>{
+        $("#roleText",body).innerHTML=`<div class="feedback"><b>${esc(l.en)}</b><br><span class="sub">${esc(l.cn)}</span></div>`;});
+      $("#roleNext",body).addEventListener("click",()=>{prog.turn=turn+1;saveProg();render();});
+    }else{
+      body.innerHTML=`<div class="card"><b>3. 轮到我（约 5 分钟）</b>
+      ${history}
+      <p><span class="chip green">轮到我</span></p>
+      <p style="font-size:1.15rem">你要说：<b>${esc(l.cn)}</b></p>
+      <p class="sub">先自己开口说，英文参考先藏着。说完再听参考回答对照。</p>
+      <div id="hintBox"></div>
+      <div class="btn-row">
+        <button class="btn ghost" id="hintBtn">给点提示</button>
+        <button class="btn" id="refBtn">听参考回答</button>
+        <button class="btn ghost" id="roleNext">继续</button>
+      </div>
+      <div id="refBox"></div>
+      <div class="card" style="box-shadow:none"><b>录音可选</b>
+        <div class="btn-row"><button class="btn ghost small" data-act="rec">● 开始录音</button>
+        <button class="btn ghost small" data-act="playrec">▶ 回放我的录音</button></div>
+        <p class="sub">只在点录音时申请权限，拒绝后照样继续练习。无发音分数。</p></div>
+      </div>`;
+      $("#hintBtn",body).addEventListener("click",()=>{
+        hintLevel=Math.min(2,hintLevel+1);
+        $("#hintBox",body).innerHTML=`<div class="feedback">${hintLevel===1?"句首提示":"整句提示"}：<b>${esc(BloomLogic.hintText(l.en,hintLevel))}</b></div>`;});
+      $("#refBtn",body).addEventListener("click",()=>{
+        refShown=true;speak(l.en);
+        $("#refBox",body).innerHTML=`<div class="feedback">参考回答：<b>${esc(l.en)}</b><br><span class="sub">${esc(l.cn)}</span>
+        ${phonTipHTML(l.en)}</div>`;
+        bindPhonTips(body);});
+      $("#roleNext",body).addEventListener("click",()=>{prog.turn=turn+1;hintLevel=0;saveProg();render();});
+    }
+  }
+  // 第四步：换个说法
+  function stepVariant(body){
+    const va=lesson.variant;
+    body.innerHTML=`<div class="card"><b>4. 换个说法（约 3 分钟）</b>
+    <p>${esc(va.task)}</p>
+    <p class="sub">只换一个时间、物品或地点。允许多种自然回答，不判对错，自己说完再听参考。</p>
+    ${va.otherEn?`<div class="btn-row">
+      <button class="btn" id="varPlay">▶ 听对方新台词</button>
+      <button class="btn ghost" id="varSlow">🐢 慢速</button>
+      <button class="btn ghost" id="varShow">看英文和中文</button></div><div id="varText"></div>`:""}
+    <div id="varHint"></div>
+    <div class="btn-row">
+      <button class="btn ghost" id="varHintBtn">给点提示</button>
+      <button class="btn" id="varRefBtn">听参考回答</button>
+    </div>
+    <div id="varRef"></div>
+    <div class="btn-row"><button class="btn ghost" id="patternBtn">${patternShown?"收起句型讲解":"说完了，看句型讲解"}</button></div>
+    <div id="patternBox">${patternShown?`<div class="feedback"><b>句型：</b>${esc(lesson.pattern)}</div>`:""}</div>
+    <div class="btn-row"><button class="btn" id="varDone">下一步：明天再练（自评）</button></div></div>`;
+    if(va.otherEn){
+      $("#varPlay",body).addEventListener("click",()=>speak(va.otherEn));
+      $("#varSlow",body).addEventListener("click",()=>speak(va.otherEn,{slow:true}));
+      $("#varShow",body).addEventListener("click",()=>{
+        $("#varText",body).innerHTML=`<div class="feedback"><b>${esc(va.otherEn)}</b><br><span class="sub">${esc(va.otherCn)}</span></div>`;});
+    }
+    $("#varHintBtn",body).addEventListener("click",()=>{
+      hintLevel=Math.min(2,hintLevel+1);
+      $("#varHint",body).innerHTML=`<div class="feedback">${hintLevel===1?"句首提示":"整句提示"}：<b>${esc(va.refs.map(r=>BloomLogic.hintText(r,hintLevel)).join(" / "))}</b></div>`;});
+    $("#varRefBtn",body).addEventListener("click",()=>{
+      speakSeq(va.refs.map(r=>({text:r.replace(/___/g,"Lin")})),{gap:650});
+      $("#varRef",body).innerHTML=`<div class="feedback">参考回答：<b>${esc(va.refs.join(" / "))}</b><br><span class="sub">${esc(va.refCn)}</span></div>`;});
+    $("#patternBtn",body).addEventListener("click",()=>{patternShown=!patternShown;render();});
+    $("#varDone",body).addEventListener("click",()=>{prog.variantDone=true;saveProg();gotoStep(4);});
+  }
+  // 第五步：明天再练（自评）
+  function stepRate(body){
+    const next=DIALOGUES[lesson.day]; // 下一天（day 为 1 起）
+    body.innerHTML=`<div class="card"><b>5. 明天再练（约 2 分钟）</b>
+    <p class="sub">给今天你要说的每句选一个。标「需要提示/再练一次」的句子，明天会先复习，再进入新情境。自评不用录音、没有分数。</p>
+    ${meLines.map(l=>{const cur=(prog.ratings[l.i]||{}).r;
+      return `<div class="line-row"><span><b>${esc(l.en)}</b><br><span class="sub">${esc(l.cn)}</span></span>
+      <button class="speak-btn" data-rate-play="${esc(l.en)}">▶ 听</button></div>
+      <div class="btn-row">${Object.entries(RATING_LABEL).map(([r,label])=>
+        `<button class="btn ${cur===r?"green":"ghost"} small" data-rate="${l.i}|${r}">${cur===r?"✓ ":""}${label}</button>`).join("")}</div>`;}).join("")}
+    <div id="rateFb">${prog.done?`<div class="feedback">第 ${lesson.day} 天已完成 ✿${next?` 明天：第 ${next.day} 天 · ${esc(next.title)}`:" 七天对话课全部完成，后续待更新。"}</div>`:""}</div>
+    <div class="btn-row">
+      ${prog.done
+        ?`${next?`<button class="btn" data-act="go" data-view="dialogue" data-arg="${next.day}">看下一课</button>`:""}
+          <button class="btn ghost" data-act="go" data-view="home">回首页</button>`
+        :`<button class="btn" id="dlgComplete">完成今天的对话</button>`}
+    </div></div>`;
+    $$("[data-rate-play]",body).forEach(b=>b.addEventListener("click",()=>speak(b.dataset.ratePlay)));
+    $$("[data-rate]",body).forEach(b=>b.addEventListener("click",()=>{
+      const [line,r]=b.dataset.rate.split("|");
+      BloomLogic.applySelfRating(S.dialogue,lesson.day,+line,r,todayStr());
+      prog.ratings=S.dialogue.lessons[lesson.day].ratings;save();render();}));
+    const doneBtn=$("#dlgComplete",body);
+    if(doneBtn)doneBtn.addEventListener("click",()=>{
+      const unrated=meLines.filter(l=>!prog.ratings[l.i]);
+      if(unrated.length){toast("先给每句选一下：能自己说 / 需要提示 / 再练一次");return;}
+      prog.done=true;prog.doneAt=todayStr();save();
+      awardOnce("dialogue|"+lesson.day,10);S.checkins[todayStr()]=true;completeTask("speaking");save();
+      toast("今天的对话完成了，花园又长大一点 🌱");render();});
+  }
+  render();
+};
 // ---------- 统计与花园 ----------
 function gardenSVG(growth){
   const stage=growth>=120?4:growth>=70?3:growth>=35?2:growth>=12?1:0;
@@ -1214,16 +1584,8 @@ VIEWS.settings=function(v){
 // ---------- 初始化 ----------
 applyTheme();
 go("home");
-if(!S.seenIntro&&!S.testResult){
-  const m=modal(`<div style="text-align:center"><div style="font-size:2.4rem">✿</div>
-  <h2 style="margin:.2em 0">欢迎来到 Bloom English</h2>
-  <p class="sub">英语成长日记：陪你从音标和单词开始，一步步走向四级和自由交流。<br>先做一个 15 题小测试，看看你的薄弱项在哪里？</p>
-  <div class="btn-row" style="justify-content:center">
-    <button class="btn" id="introTest">开始水平测试</button>
-    <button class="btn ghost" id="introSkip">跳过，先逛逛</button></div></div>`);
-  $("#introTest",m).addEventListener("click",()=>{closeModal();go("test");});
-  $("#introSkip",m).addEventListener("click",()=>{S.seenIntro=true;save();closeModal();});
-}
+// 口语优先：首次进入不弹水平测试、不挡「开始今日对话」。
+// 测试是可选项，入口在首页下方与「我的」里，做不做都不影响开始对话。
 if("serviceWorker" in navigator&&location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js").catch(()=>{});
 }

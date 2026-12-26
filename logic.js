@@ -85,6 +85,101 @@ const BloomLogic=(()=>{
     const next=order.find(i=>!lessonsDone[i]);
     return next===undefined?order[order.length-1]:next;
   }
-  return {localDateStr,addDaysStr,INTERVALS,srsNext,normText,keywordCheck,upsertWrong,makeOnceScorer,buildDailyPlan,phonQuizOptions,nextGrammarIdx};
+  // ---- 拼写订正状态机：首次检查只计分一次；订正可反复输入，
+  // 订正检查必须先读输入再决定是否清空（旧 bug 是双重绑定导致先清空后读取，拼对也报错）
+  function spellFlow(target){
+    const t=String(target).toLowerCase();
+    let phase="first"; // first -> awaitRetry -> correction -> done
+    let firstRight=null,correctionRight=false,scoredCount=0;
+    return {
+      get phase(){return phase;},
+      get firstRight(){return firstRight;},
+      get scoredCount(){return scoredCount;},
+      check(input){
+        if(phase!=="first")return {ignored:true,phase};
+        const right=String(input??"").trim().toLowerCase()===t;
+        firstRight=right;scoredCount=1;
+        phase=right?"done":"awaitRetry";
+        return {right,scoredNow:true,phase};
+      },
+      beginRetry(){
+        if(phase!=="awaitRetry")return false;
+        phase="correction";return true;
+      },
+      checkCorrection(input){
+        if(phase!=="correction")return {ignored:true,phase};
+        const right=String(input??"").trim().toLowerCase()===t;
+        if(right){correctionRight=true;phase="done";}
+        // 订正不计分、不推进 SRS；重复点击不重复计数
+        return {right,scoredNow:false,phase,firstRight};
+      },
+      get correctionRight(){return correctionRight;}
+    };
+  }
+  // ---- 语法首页状态：已完成打勾；下一课 = 已完成最高课之后第一节未完成课
+  // （完成「主谓宾」idx1 后，下一课是「人称代词+be动词」idx2，未完成不打勾）
+  function grammarHomeState(grammar,lessonsDone){
+    const done=grammar.map((g,i)=>i).filter(i=>lessonsDone&&lessonsDone[i]);
+    let next=null;
+    if(done.length<grammar.length){
+      const maxDone=done.length?Math.max(...done):-1;
+      next=grammar.findIndex((g,i)=>i>maxDone&&!(lessonsDone&&lessonsDone[i]));
+      if(next<0)next=grammar.findIndex((g,i)=>!(lessonsDone&&lessonsDone[i]));
+    }
+    return {done,next};
+  }
+  // ---- 口语优先七天课 ----
+  const SPEAK_RATINGS=["can","hint","again"]; // 能自己说 / 需要提示 / 再练一次
+  function emptyDialogue(){return {start:"",lessons:{}};}
+  function lessonProg(dlg,day){
+    dlg=dlg||emptyDialogue();dlg.lessons=dlg.lessons||{};
+    return dlg.lessons[day]||{step:0,turn:0,ratings:{},done:false,doneAt:""};
+  }
+  // 今天该上第几天：新用户第 1 天；按起始日推进；落下的旧课先补（同日课逻辑）
+  function dialogueCurrentDay(dlg,today,totalDays){
+    totalDays=totalDays||7;
+    if(!dlg||!dlg.start)return 1;
+    const diff=Math.round((new Date(today+"T12:00:00")-new Date(dlg.start+"T12:00:00"))/864e5);
+    const scheduled=Math.min(totalDays,Math.max(1,diff+1));
+    for(let d=1;d<scheduled;d++){
+      if(!lessonProg(dlg,d).done)return d;
+    }
+    return scheduled;
+  }
+  // 隔天复习队列：之前日期标了「需要提示/再练一次」的句子，今天先复习再进新情境
+  function dialogueReviewQueue(dlg,today){
+    const out=[];
+    if(!dlg||!dlg.lessons)return out;
+    Object.keys(dlg.lessons).map(Number).sort((a,b)=>a-b).forEach(day=>{
+      const ratings=(dlg.lessons[day]||{}).ratings||{};
+      Object.keys(ratings).map(Number).sort((a,b)=>a-b).forEach(line=>{
+        const r=ratings[line];
+        if(r&&(r.r==="hint"||r.r==="again")&&r.at&&r.at<today)out.push({day,line,rating:r.r,at:r.at});
+      });
+    });
+    return out;
+  }
+  // 自评三档：写入进度（不改其他记录）；评「能自己说」后该句离开复习队列
+  function applySelfRating(dlg,day,line,rating,today){
+    if(!SPEAK_RATINGS.includes(rating))return dlg;
+    dlg=dlg||emptyDialogue();dlg.lessons=dlg.lessons||{};
+    const p=dlg.lessons[day]=Object.assign({step:0,turn:0,ratings:{},done:false,doneAt:""},dlg.lessons[day]);
+    p.ratings=p.ratings||{};
+    p.ratings[line]={r:rating,at:today};
+    return dlg;
+  }
+  // 提示分级：先给句首，再给整句
+  function hintText(en,level){
+    const words=String(en).trim().split(/\s+/);
+    if(level<=0)return "";
+    if(level===1)return words.slice(0,Math.min(3,words.length)).join(" ")+(words.length>3?" …":"");
+    return en;
+  }
+  // 首页第一步：永远是今日对话，不被水平测试/字母/单词阻挡
+  function homeFirstStep(dlg,today,totalDays){
+    return {view:"dialogue",day:dialogueCurrentDay(dlg,today,totalDays),blockedByTest:false};
+  }
+  return {localDateStr,addDaysStr,INTERVALS,srsNext,normText,keywordCheck,upsertWrong,makeOnceScorer,buildDailyPlan,phonQuizOptions,nextGrammarIdx,
+    spellFlow,grammarHomeState,SPEAK_RATINGS,emptyDialogue,lessonProg,dialogueCurrentDay,dialogueReviewQueue,applySelfRating,hintText,homeFirstStep};
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=BloomLogic;
