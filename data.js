@@ -223,48 +223,8 @@ const DAILY_SENTENCES=[
 ["Today is a new beginning.","今天是新的开始。"],
 ];
 
-// 单音真人录音（可选）：kk -> audio/ 下文件名。有录音时优先播录音；
-// 没有录音时用下方 PHON_SYNTH 参数在浏览器内 WebAudio 合成示范音（非真人录音，界面如实标注）。
-const PHON_AUDIO={};
-// 单音合成参数：41 个 KK 音标全覆盖（另含字母 Q/X 的组合音 kw/ks）。
-// vowel/diphthong/nasal/approx: f=[F1,F2,F3] 美式共振峰(Hz)，diphthong/approx 的 f2 为滑向终点；
-// fric: band=[高通,带通中心] 噪声频段，voiced=叠加声带振动；stop: place=发音部位，asp=送气；
-// affricate: 塞音+摩擦；seq: 组合音依次合成。dur 为秒。
-const PHON_SYNTH={
-"i":{type:"vowel",f:[270,2290,3010],dur:0.7},"ɪ":{type:"vowel",f:[390,1990,2550],dur:0.45},
-"e":{type:"diphthong",f:[530,1840,2480],f2:[350,2100,2800],dur:0.65},
-"ɛ":{type:"vowel",f:[610,1770,2490],dur:0.45},"æ":{type:"vowel",f:[860,1720,2410],dur:0.5},
-"a":{type:"vowel",f:[850,940,2560],dur:0.7},"ɔ":{type:"vowel",f:[570,840,2410],dur:0.7},
-"o":{type:"diphthong",f:[570,840,2410],f2:[440,1020,2240],dur:0.65},
-"ʊ":{type:"vowel",f:[440,1020,2240],dur:0.45},"u":{type:"vowel",f:[300,950,2300],dur:0.7},
-"ʌ":{type:"vowel",f:[640,1190,2390],dur:0.45},"ə":{type:"vowel",f:[500,1400,2500],dur:0.4},
-"ɝ":{type:"vowel",f:[470,1350,1690],dur:0.7},"ɚ":{type:"vowel",f:[500,1400,1700],dur:0.45},
-"aɪ":{type:"diphthong",f:[850,940,2560],f2:[350,2100,2800],dur:0.65},
-"aʊ":{type:"diphthong",f:[850,940,2560],f2:[440,1020,2240],dur:0.65},
-"ɔɪ":{type:"diphthong",f:[570,840,2410],f2:[350,2100,2800],dur:0.65},
-"p":{type:"stop",place:"labial",voiced:false,asp:0.09,dur:0.28},
-"b":{type:"stop",place:"labial",voiced:true,asp:0.01,dur:0.24},
-"t":{type:"stop",place:"alveolar",voiced:false,asp:0.09,dur:0.28},
-"d":{type:"stop",place:"alveolar",voiced:true,asp:0.01,dur:0.24},
-"k":{type:"stop",place:"velar",voiced:false,asp:0.08,dur:0.28},
-"g":{type:"stop",place:"velar",voiced:true,asp:0.01,dur:0.24},
-"f":{type:"fric",band:[3500,6500],voiced:false,dur:0.5,gain:0.5},
-"v":{type:"fric",band:[3000,5500],voiced:true,dur:0.5,gain:0.4},
-"θ":{type:"fric",band:[4500,7200],voiced:false,dur:0.5,gain:0.34},
-"ð":{type:"fric",band:[4000,6500],voiced:true,dur:0.5,gain:0.3},
-"s":{type:"fric",band:[4500,7200],voiced:false,dur:0.55,gain:0.85},
-"z":{type:"fric",band:[4000,6200],voiced:true,dur:0.55,gain:0.6},
-"ʃ":{type:"fric",band:[1600,3000],voiced:false,dur:0.55,gain:0.9},
-"ʒ":{type:"fric",band:[1500,2700],voiced:true,dur:0.55,gain:0.65},
-"h":{type:"fric",band:[700,1500],voiced:false,dur:0.45,gain:0.4},
-"tʃ":{type:"affricate",voiced:false,dur:0.42},"dʒ":{type:"affricate",voiced:true,dur:0.4},
-"m":{type:"nasal",f:[250,1000,2200],dur:0.55},"n":{type:"nasal",f:[250,1400,2500],dur:0.55},
-"ŋ":{type:"nasal",f:[280,2000,2800],dur:0.55},
-"l":{type:"approx",f:[350,1100,2600],dur:0.5},"r":{type:"approx",f:[450,1100,1600],dur:0.55},
-"w":{type:"approx",f:[300,650,2200],f2:[380,950,2300],dur:0.45},
-"j":{type:"approx",f:[250,2300,3000],f2:[320,2050,2800],dur:0.45},
-"kw":{type:"seq",parts:["k","w"]},"ks":{type:"seq",parts:["k","s"]}
-};
+// 单音真人录音：kk -> audio/ 下 mp3（Wikimedia Commons，作者与许可证见 audio/CREDITS.md）。
+const PHON_AUDIO={"i":"phon-i.mp3","ɪ":"phon-ih.mp3","e":"phon-e.mp3","ɛ":"phon-eh.mp3","æ":"phon-ae.mp3","a":"phon-a.mp3","ɔ":"phon-aw.mp3","o":"phon-o.mp3","ʊ":"phon-uh.mp3","u":"phon-u.mp3","ʌ":"phon-uh2.mp3","ə":"phon-schwa.mp3","ɝ":"phon-er-stressed.mp3","ɚ":"phon-er.mp3","aɪ":"phon-ai.mp3","aʊ":"phon-au.mp3","ɔɪ":"phon-oi.mp3","p":"phon-p.mp3","b":"phon-b.mp3","t":"phon-t.mp3","d":"phon-d.mp3","k":"phon-k.mp3","g":"phon-g.mp3","f":"phon-f.mp3","v":"phon-v.mp3","θ":"phon-th.mp3","ð":"phon-dh.mp3","s":"phon-s.mp3","z":"phon-z.mp3","ʃ":"phon-sh.mp3","ʒ":"phon-zh.mp3","tʃ":"phon-ch.mp3","dʒ":"phon-jh.mp3","m":"phon-m.mp3","n":"phon-n.mp3","ŋ":"phon-ng.mp3","l":"phon-l.mp3","r":"phon-r.mp3","w":"phon-w.mp3","j":"phon-y.mp3","h":"phon-h.mp3"};
 // 辨音题：每题问法锁定一个目标音（第一个元音/开头/结尾等），只有一个正确答案。
 // [kk, 例词, 问法]；teacher 末尾归 /ɚ/，/ə/ 用 about 首音。
 const PHON_QUIZ=[

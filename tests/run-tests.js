@@ -6,7 +6,7 @@ const Logic=require(path.join(root,"logic.js"));
 const sandbox={console};
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(root,"data.js"),"utf8")+
-  ";globalThis.__D={WORDS,PHONEMES,LETTERS,CONFUSE_PAIRS,PHON_QUIZ,PHON_AUDIO,PHON_SYNTH,READING,READING_GLOSS,TRANSLATE,CET4_MOCK,DAYS,GRAMMAR,LISTENING,DIALOGUES};",sandbox);
+  ";globalThis.__D={WORDS,PHONEMES,LETTERS,CONFUSE_PAIRS,PHON_QUIZ,PHON_AUDIO,READING,READING_GLOSS,TRANSLATE,CET4_MOCK,DAYS,GRAMMAR,LISTENING,DIALOGUES};",sandbox);
 const D=sandbox.__D;
 const appSrc=fs.readFileSync(path.join(root,"app.js"),"utf8");
 let pass=0,fail=0;
@@ -21,19 +21,71 @@ eq(D.LETTERS.length,26,"26 字母齐全");
 eq(D.LETTERS[0].sound,"æ","A 常见音 /æ/");
 eq(D.LETTERS[16].note.includes("/kw/"),true,"Q 标明 qu 组合音 /kw/");
 eq(D.LETTERS[23].note.includes("/ks/"),true,"X 标明词末 /ks/");
-ok(!appSrc.includes("单音待补"),"界面不再出现「单音待补」");
+ok(!appSrc.includes("单音待补")&&!appSrc.includes("合成示范音"),"界面无「单音待补/合成示范音」");
 ok(!/data-phon-single[^>]*disabled/.test(appSrc),"单音按钮不再 disabled");
-ok(appSrc.includes("合成示范音"),"界面标注单音为合成示范音");
-// 41 个 KK 音标全部有合成参数且类型合法（另含 kw/ks 组合音）
+ok(appSrc.includes("单音为真人录音（Wikimedia Commons"),"界面标注单音为真人录音并署名");
 eq(D.PHONEMES.length,41,"41 个 KK 音标");
-const SYNTH_TYPES=["vowel","diphthong","fric","stop","affricate","nasal","approx","seq"];
-D.PHONEMES.forEach(p=>{const s=D.PHON_SYNTH[p.kk];
-  ok(!!s&&SYNTH_TYPES.includes(s.type),`/${p.kk}/ 有合法合成参数`,s?s.type:"缺失");
-  if(s&&(s.type==="vowel"||s.type==="diphthong"||s.type==="nasal"||s.type==="approx"))
-    ok(Array.isArray(s.f)&&s.f.length===3&&s.f.every(x=>x>100&&x<4000),`/${p.kk}/ 共振峰 F1/F2/F3 合法`);
-  if(s&&s.type==="stop")ok(s.dur<0.35,`/${p.kk}/ 塞音短促无元音尾 dur=${s.dur}`);});
-["kw","ks"].forEach(k=>ok(!!D.PHON_SYNTH[k],`组合音 /${k}/ 有合成参数`));
-D.LETTERS.forEach(l=>ok(!!D.PHON_SYNTH[l.kk],`字母 ${l.L} 常见音 /${l.sound}/ 可合成`));
+// 发布版：41 个 mp3 以 base64 内嵌 audio-data.js（推送通道只支持 UTF-8 文本）
+const audioDataSrc=fs.readFileSync(path.join(root,"audio-data.js"),"utf8");
+const adSb={window:{}};vm.createContext(adSb);vm.runInContext(audioDataSrc,adSb);
+const B64=adSb.window.PHON_AUDIO_B64||{};
+eq(Object.keys(B64).length,41,"audio-data.js 内嵌 41 个单音");
+eq(Object.keys(B64).sort(),Object.keys(D.PHON_AUDIO).sort(),"内嵌键与 PHON_AUDIO 一致");
+let b64Total=0;
+D.PHONEMES.forEach(p=>{
+  const buf=B64[p.kk]?Buffer.from(B64[p.kk],"base64"):Buffer.alloc(0);
+  b64Total+=buf.length;
+  const headOk=buf.length>3&&((buf[0]===0x49&&buf[1]===0x44&&buf[2]===0x33)||(buf[0]===0xff&&(buf[1]&0xe0)===0xe0));
+  ok(buf.length>1000&&headOk,`/${p.kk}/ 内嵌 base64 解码为 mp3（>1000B 且 ID3/帧同步头）`,`${buf.length}B`);
+  // 本地源文件断言（audio/ 为源文件与署名，不随站发布）
+  const f=D.PHON_AUDIO[p.kk];
+  ok(!!f&&fs.existsSync(path.join(root,"audio",f)),`/${p.kk}/ 本地源文件存在（audio/，非发布断言）`,f||"缺失");});
+ok(b64Total>100000&&b64Total<600000,"内嵌音频解码总大小合理",`${b64Total}B`);
+ok(Buffer.byteLength(audioDataSrc)<600000,"audio-data.js 文件大小合理",`${Buffer.byteLength(audioDataSrc)}B`);
+ok(audioDataSrc.includes("Wikimedia Commons")&&audioDataSrc.includes("audio/CREDITS.md"),"audio-data.js 头注明来源与署名位置");
+const indexSrc=fs.readFileSync(path.join(root,"index.html"),"utf8");
+ok(indexSrc.indexOf("data.js?v=7")<indexSrc.indexOf("audio-data.js?v=7")&&
+   indexSrc.indexOf("audio-data.js?v=7")<indexSrc.indexOf("app.js?v=7"),
+  "index.html 加载顺序 data.js → audio-data.js → app.js（?v=7）");
+D.LETTERS.forEach(l=>ok(l.kk==="kw"||l.kk==="ks"||!!D.PHON_AUDIO[l.kk],`字母 ${l.L} 常见音 /${l.sound}/ 有录音（Q/X 组合依次播）`));
+ok(appSrc.includes('data-phon-tile="${esc(p.kk)}"'),"整张音标卡可点（data-phon-tile）");
+ok(appSrc.includes('data-phon-play="${esc(p.kk)}"'),"音标卡上有明确 ▶ 按钮（data-phon-play）");
+ok(appSrc.indexOf('closest("[data-phon-single]")')<appSrc.indexOf('closest("[data-act]")'),
+  "全局委托先处理 data-phon-single（修单音按钮点不动）");
+ok(!appSrc.includes("AudioContext"),"已撤 WebAudio 合成路径");
+// DOM 桩：模拟点击音标卡/单音按钮，断言调用录音播放
+{
+  const played=[];
+  class FakeAudio{constructor(src){this.src=src;}play(){played.push(this.src);return Promise.resolve();}pause(){}}
+  const handlers={};
+  const elStub={classList:{add(){},remove(){}},dataset:{},closest(){return null;}};
+  const docStub={addEventListener:(ev,fn)=>{handlers[ev]=fn;},
+    querySelectorAll:()=>[],querySelector:()=>null,getElementById:()=>null};
+  let blobSeq=0;const blobTypes=[];
+  const sb={console,document:docStub,window:{},Audio:FakeAudio,
+    atob:s=>Buffer.from(s,"base64").toString("binary"),
+    Blob:class{constructor(parts,opts){this.parts=parts;this.type=opts&&opts.type;blobTypes.push(this.type);}},
+    URL:{createObjectURL:()=>"blob:fake-"+(++blobSeq)},
+    speechSynthesis:{cancel(){},getVoices:()=>[],speak(){}},
+    localStorage:{getItem:()=>null,setItem(){}},navigator:{},
+    setTimeout,clearTimeout,setInterval,clearInterval,SpeechSynthesisUtterance:class{}};
+  sb.window=sb;sb.globalThis=sb;
+  vm.createContext(sb);
+  try{
+    vm.runInContext(fs.readFileSync(path.join(root,"data.js"),"utf8"),sb);
+    vm.runInContext(audioDataSrc,sb);
+    // 只抽取播放相关函数段执行（避免整 app 依赖 DOM 渲染）
+    const seg=appSrc.slice(appSrc.indexOf("let loopTimer"),appSrc.indexOf("// ---------- 录音 ----------"));
+    vm.runInContext("function toast(){};const S={settings:{rate:0.9}};"+seg,sb);
+    vm.runInContext('playPhon("i")',sb);
+    ok(played.length===1&&/^blob:/.test(played[0]),"点击音标 /i/ 走内嵌 base64 的 Blob URL 播放",played[0]||"无");
+    eq(blobTypes,["audio/mpeg"],"Blob 类型为 audio/mpeg");
+    vm.runInContext('playPhon("i")',sb);
+    eq(played[1],played[0],"同单音复用缓存的 Blob URL");
+    vm.runInContext('playPhon("kw")',sb);
+    ok(/^blob:/.test(played[2])&&played[2]!==played[0],"Q 组合音先播 /k/ 内嵌录音（Blob URL）",played[2]||"无");
+  }catch(e){ok(false,"DOM 桩点击模拟执行",String(e&&e.message||e));}
+}
 ok(appSrc.includes("默认一按听字母名称音"),"字母默认点按播放名称音（用户反馈）");
 ok(appSrc.includes("data-confuse-word"),"易混淆按钮用 data-confuse-word 播放屏幕例词");
 
@@ -262,7 +314,8 @@ ok(appSrc.includes("下一课"),"未完成课显示为下一课、不打勾");
 // 15 兼容与缓存
 ok(appSrc.includes("dialogue:{start:\"\",lessons:{}}"),"dialogue 新增字段有迁移默认值");
 const swSrc=fs.readFileSync(path.join(root,"sw.js"),"utf8");
-ok(swSrc.includes("bloom-v6"),"SW 缓存已升版本");
+ok(swSrc.includes("bloom-v7"),"SW 缓存已升版本");
+ok(swSrc.includes('"audio-data.js?v=7"')&&!swSrc.includes(".mp3"),"SW 预缓存含 audio-data.js?v=7 且无 mp3");
 ok(swSrc.includes("网络优先"),"SW 网络优先，旧缓存能更新到新课程");
 
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
