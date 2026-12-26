@@ -1,8 +1,8 @@
 // Bloom English · 英语成长日记 — 原生 JS 单页应用，数据存 localStorage(bloom_v1)
 "use strict";
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
-const todayStr=(d=new Date())=>d.toISOString().slice(0,10);
-const addDays=(str,n)=>{const d=new Date(str+"T12:00:00");d.setDate(d.getDate()+n);return todayStr(d);};
+const todayStr=(d=new Date())=>BloomLogic.localDateStr(d); // 设备当地日历日，不用 UTC
+const addDays=(str,n)=>BloomLogic.addDaysStr(str,n);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
 const DEFAULT_STATE=()=>({
@@ -13,25 +13,70 @@ const DEFAULT_STATE=()=>({
   checkins:{},studySec:{},tasks:{}, // date -> {mode,done:{id:true},paused}
   moduleStats:{}, // cat -> {right,wrong}
   growth:0,lessonsDone:{},diary:{},scores:[],kkCourse:{text:"",pct:0},liuCourse:{text:"",pct:0},
-  phonLearned:{},listeningDone:{},readingDone:{}
+  phonLearned:{},listeningDone:{},readingDone:{},
+  dailyPlan:{}, // date -> {review:[],fresh:[],freshPos,pos,mode} 当天新词名单/位置，刷新不改变配额
+  dayProgress:{}, // day -> {phon,words,grammar,listening,reading,dictation,quiz} 日课完成情况
+  rewarded:{}, // 一次性成长值发放记录，防重复计奖
+  dayStart:"" // 7天日课起始日
 });
+function normalizeState(raw){
+  const st=Object.assign(DEFAULT_STATE(),raw&&typeof raw==="object"?raw:{});
+  st.settings=Object.assign(DEFAULT_STATE().settings,st.settings||{});
+  st.kkCourse=Object.assign({text:"",pct:0},st.kkCourse||{});
+  st.liuCourse=Object.assign({text:"",pct:0},st.liuCourse||{});
+  ["words","checkins","studySec","tasks","moduleStats","lessonsDone","diary","phonLearned","listeningDone","readingDone","dailyPlan","dayProgress","rewarded"].forEach(k=>{if(!st[k]||typeof st[k]!=="object")st[k]={};});
+  ["customWords","wrong","scores"].forEach(k=>{if(!Array.isArray(st[k]))st[k]=[];});
+  return st;
+}
 let S;
-try{S=Object.assign(DEFAULT_STATE(),JSON.parse(localStorage.getItem("bloom_v1")||"{}"));}catch(e){S=DEFAULT_STATE();}
-S.settings=Object.assign(DEFAULT_STATE().settings,S.settings||{});
+try{S=normalizeState(JSON.parse(localStorage.getItem("bloom_v1")||"{}"));}catch(e){S=DEFAULT_STATE();}
 const save=()=>{try{localStorage.setItem("bloom_v1",JSON.stringify(S));}catch(e){}};
 function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),2600);}
 // ---------- 语音 ----------
-let loopTimer=null;
-function speak(text,opts={}){try{
-  speechSynthesis.cancel();clearInterval(loopTimer);
+let loopTimer=null,speakToken=0,phonAudioEl=null;
+function stopSpeak(){speakToken++;try{speechSynthesis.cancel();}catch(e){}clearInterval(loopTimer);
+  if(phonAudioEl){try{phonAudioEl.pause();phonAudioEl.currentTime=0;}catch(e){}}}
+function utter(text,opts,token,onend){
   const u=new SpeechSynthesisUtterance(text);u.lang="en-US";
-  u.rate=(opts.slow?0.55:1)*(S.settings.rate||0.9);
+  u.rate=(opts.slow?0.55:1)*(opts.rateMul||1)*(S.settings.rate||0.9);
   const v=speechSynthesis.getVoices().find(v=>/en[-_]US/i.test(v.lang))||speechSynthesis.getVoices().find(v=>/^en/i.test(v.lang));
   if(v)u.voice=v;
+  u.onend=()=>{if(token===speakToken&&onend)onend();};
+  u.onerror=u.onend;
   speechSynthesis.speak(u);
-  if(opts.loop){loopTimer=setInterval(()=>{if(!speechSynthesis.speaking){const u2=new SpeechSynthesisUtterance(text);u2.lang="en-US";u2.rate=u.rate;if(v)u2.voice=v;speechSynthesis.speak(u2);}},1600);toast("循环播放中，再点任意播放键停止");}
+}
+function speak(text,opts={}){try{
+  stopSpeak();const token=speakToken;
+  utter(text,opts,token);
+  if(opts.loop){loopTimer=setInterval(()=>{if(token===speakToken&&!speechSynthesis.speaking)utter(text,opts,token);},1600);toast("循环播放中，再点任意播放键停止");}
 }catch(e){toast("此浏览器不支持语音合成");}}
-function stopSpeak(){try{speechSynthesis.cancel();}catch(e){}clearInterval(loopTimer);}
+// 顺序播放多段（跟读三遍等），快速切换时 stopSpeak 取消旧队列
+function speakSeq(items,opts={}){
+  stopSpeak();const token=speakToken;let i=0;
+  const next=()=>{if(token!==speakToken||i>=items.length)return;
+    const it=items[i++];
+    if(it.audio){playAudioFile(it.audio,token,()=>setTimeout(next,opts.gap??450));}
+    else{try{utter(it.text,opts,token,()=>setTimeout(next,opts.gap??450));}catch(e){toast("此浏览器不支持语音合成");}}};
+  next();
+}
+function playAudioFile(src,token,onend){
+  phonAudioEl=new Audio(src);
+  phonAudioEl.onended=()=>{if(token===speakToken&&onend)onend();};
+  phonAudioEl.onerror=()=>{toast("单音音频加载失败");if(onend)onend();};
+  phonAudioEl.play().catch(()=>toast("音频播放被浏览器拦截，请再点一次"));
+}
+// 单音：只有 PHON_AUDIO 里有经核听的录音才播；没有就如实提示，绝不用 TTS 读 IPA/字母冒充
+function phonAudioSrc(kk){return (typeof PHON_AUDIO!=="undefined"&&PHON_AUDIO[kk])?"audio/"+PHON_AUDIO[kk]:null;}
+function playPhon(kk){
+  const src=phonAudioSrc(kk);
+  if(!src){toast("单音待补：暂无经核听的美式单音录音，先听例词");return false;}
+  stopSpeak();playAudioFile(src,speakToken);return true;
+}
+function phonBtnHTML(kk,label){
+  const src=phonAudioSrc(kk);
+  return src?`<button class="btn ghost small" data-phon-single="${esc(kk)}">${label||"▶ 单音"}</button>`
+    :`<button class="btn ghost small" disabled title="暂无经核听的美式单音录音">${label||"单音"}（单音待补）</button>`;
+}
 // ---------- 录音 ----------
 let recorder=null,recChunks=[],recUrl=null;
 async function startRec(btn){try{
@@ -50,28 +95,74 @@ function recHTML(origText){return `<div class="btn-row">
   ${origText?`<button class="btn ghost small" data-act="speak" data-text="${esc(origText)}">▶ 原音对比</button>`:""}
   </div><p class="sub">录音只保存在本次打开的页面里，不上传。没有发音评分，请自己对比原音听差别。</p>`;}
 // ---------- 学习计时（页面可见时真实累计） ----------
-setInterval(()=>{if(document.visibilityState==="visible"){const d=todayStr();S.studySec[d]=(S.studySec[d]||0)+1;if(S.studySec[d]%15===0)save();}},1000);
+setInterval(()=>{if(document.visibilityState!=="visible")return;const d=todayStr();
+  if(S.tasks[d]&&S.tasks[d].paused)return; // 暂停计划时同步暂停计时
+  S.studySec[d]=(S.studySec[d]||0)+1;if(S.studySec[d]%15===0)save();},1000);
 window.addEventListener("beforeunload",save);
 // ---------- 统计辅助 ----------
 function streak(){let n=0,d=todayStr();if(!S.checkins[d])d=addDays(d,-1);while(S.checkins[d]){n++;d=addDays(d,-1);}return n;}
 function masteredCount(){return Object.values(S.words).filter(w=>(w.stage||0)>=3||w.familiar==="known").length;}
 function dueWords(){const t=todayStr();return WORDS.filter(w=>{const st=S.words[w.w];return st&&st.due&&st.due<=t;});}
-function recordAnswer(cat,right){const m=S.moduleStats[cat]=S.moduleStats[cat]||{right:0,wrong:0};right?m.right++:m.wrong++;if(right)S.growth+=2;save();}
-function addWrong(cat,q,options,ans,why){const key=cat+"|"+q;const ex=S.wrong.find(w=>w.key===key);
-  if(ex){ex.count++;ex.at=todayStr();}else S.wrong.push({id:Date.now()+Math.random(),key,cat,q,options,ans,why,count:1,fav:false,at:todayStr()});save();}
-const INTERVALS=[1,3,7,14,30];
-function srsUpdate(word,right){const st=S.words[word]=S.words[word]||{stage:0,seen:true};
-  st.seen=true;st.stage=right?Math.min(4,(st.stage||0)+1):Math.max(0,(st.stage||0)-1);
-  st.due=addDays(todayStr(),right?INTERVALS[st.stage]:1);save();}
+const onceScore=BloomLogic.makeOnceScorer();
+// 同一次作答只计分一次：传入唯一 key 时重复调用直接忽略（连点检查按钮无效）
+function recordAnswer(cat,right,key){
+  if(key&&!onceScore(key))return false;
+  const m=S.moduleStats[cat]=S.moduleStats[cat]||{right:0,wrong:0};right?m.right++:m.wrong++;
+  if(right)S.growth+=2;save();return true;
+}
+// 一次性成长值：同一 key 只发一次（同类课/任务不重复计奖）
+function awardOnce(key,points){if(S.rewarded[key])return false;S.rewarded[key]=todayStr();S.growth+=points;save();return true;}
+function addWrong(cat,q,options,ans,why,extra={}){
+  const item=Object.assign({id:Date.now()+Math.random(),key:cat+"|"+q,cat,q,options:options||[],ans,why,
+    count:1,fav:false,at:todayStr(),source:extra.source||cat,type:extra.type||(options&&options.length>=2?"choice":"text")},extra);
+  BloomLogic.upsertWrong(S.wrong,item);save();return item;
+}
+const INTERVALS=BloomLogic.INTERVALS;
+function srsUpdate(word,right){
+  const st=S.words[word]=S.words[word]||{stage:0,seen:true};
+  const next=BloomLogic.srsNext(st.stage||0,right,todayStr());
+  st.seen=true;st.stage=next.stage;st.due=next.due;save();
+  return next; // {stage,interval,due}
+}
 function fmtMin(sec){return Math.floor(sec/60)+" 分钟";}
 // ---------- 每日计划 ----------
 const PLAN_MODES={light:{name:"轻松模式",min:20,tasks:[["words","背单词（新词+复习）",8,"words"],["grammar","语法一课",5,"grammar"],["listening","听力一段",4,"listening"],["reading","阅读短文",3,"reading"]]},
 standard:{name:"标准模式",min:45,tasks:[["phon","音标跟读",8,"phonetics"],["words","背单词（新词+复习）",12,"words"],["grammar","语法一课",10,"grammar"],["listening","听力训练",8,"listening"],["reading","阅读短文",7,"reading"]]},
 intense:{name:"强化模式",min:90,tasks:[["phon","音标跟读+辨音",12,"phonetics"],["words","背单词（新词+复习）",20,"words"],["grammar","语法一课+练习",15,"grammar"],["listening","听力+听写",15,"listening"],["reading","阅读+理解题",13,"reading"],["speaking","口语场景跟读",8,"speaking"],["writing","写作/翻译",7,"writing"]]}};
+function todayDayLesson(){
+  if(!S.dayStart){S.dayStart=todayStr();save();}
+  const diff=Math.round((new Date(todayStr()+"T12:00:00")-new Date(S.dayStart+"T12:00:00"))/864e5);
+  const byDate=Math.min(DAYS.length,Math.max(1,diff+1));
+  const firstUndone=DAYS.find(d=>!dayComplete(d.day));
+  // 有未补完的旧课先补旧课，否则按日期推进
+  return firstUndone&&firstUndone.day<byDate?firstUndone:DAYS[byDate-1];
+}
+function dayComplete(day){const p=S.dayProgress[day]||{};
+  return ["phon","words","grammar","listening","reading","dictation","quiz"].every(k=>p[k]);}
 function todayTasks(){const d=todayStr();const mode=S.settings.planMode;
   if(!S.tasks[d]||S.tasks[d].mode!==mode){const old=S.tasks[d];S.tasks[d]={mode,done:old?old.done:{},paused:old?old.paused:false};save();}
-  return PLAN_MODES[mode].tasks.map(([id,name,min,view])=>({id,name,min,view,done:!!S.tasks[d].done[id]}));}
+  const day=todayDayLesson();
+  const gIdx=BloomLogic.nextGrammarIdx(GRAMMAR,S.lessonsDone,S.testResult);
+  const specific={
+    phon:{name:`音标跟读（第${day.day}天 ${day.letters.join("/")}）`,view:"days",arg:day.day},
+    words:{name:"背单词（新词+复习）",view:"words"},
+    grammar:{name:"语法："+GRAMMAR[gIdx].title,view:"grammar",arg:gIdx},
+    listening:{name:"听力："+LISTENING[day.listening].title,view:"listening",arg:day.listening},
+    reading:{name:"阅读："+READING[day.reading].title,view:"reading",arg:day.reading},
+    speaking:{name:"口语场景跟读",view:"speaking"},
+    writing:{name:"写作/翻译",view:"writing"},
+  };
+  return PLAN_MODES[mode].tasks.map(([id,name,min,view])=>{
+    const sp=specific[id]||{};
+    return {id,name:sp.name||name,min,view:sp.view||view,arg:sp.arg,done:!!S.tasks[d].done[id]};
+  });}
 function taskProgress(){const t=todayTasks();return{done:t.filter(x=>x.done).length,total:t.length};}
+// 完成模块学习时同步首页任务/打卡/成长值（同任务同日只计奖一次）
+function completeTask(id){
+  const d=todayStr();todayTasks();
+  if(!PLAN_MODES[S.settings.planMode].tasks.some(([tid])=>tid===id))return;
+  if(!S.tasks[d].done[id]){S.tasks[d].done[id]=true;S.checkins[d]=true;awardOnce("task|"+d+"|"+id,5);save();}
+}
 // ---------- 导航 ----------
 let currentView="home";
 const NAV_VIEWS=["home","phonetics","words","grammar","me"];
@@ -113,6 +204,8 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(
   else if(act==="rec")b.dataset.rec?stopRec(b):startRec(b);
   else if(act==="playrec")playRec();
   else if(act==="closeModal")closeModal();
+  const ps=e.target.closest("[data-phon-single]");
+  if(ps)playPhon(ps.dataset.phonSingle);
 });
 // ================= 视图 =================
 const VIEWS={};
@@ -121,7 +214,7 @@ VIEWS.home=function(v){
   const greet=h<6?"夜深了":h<12?"早上好":h<14?"中午好":h<18?"下午好":"晚上好";
   const dateStr=now.toLocaleDateString("zh-CN",{month:"long",day:"numeric",weekday:"long"});
   const tp=taskProgress(),tasks=todayTasks();
-  const sent=DAILY_SENTENCES[Math.floor(now.getTime()/864e5)%DAILY_SENTENCES.length];
+  const sent=DAILY_SENTENCES[Math.floor((new Date(todayStr()+"T12:00:00")-new Date(2026,0,1,12))/864e5)%DAILY_SENTENCES.length];
   let countdown="未设置考试日期";
   if(S.settings.examDate){const diff=Math.ceil((new Date(S.settings.examDate)-new Date(todayStr()))/864e5);
     countdown=diff>0?`距离四级考试还有 <b>${diff}</b> 天`:diff===0?"今天就是考试日，加油！":"考试日期已过，可在设置里更新";}
@@ -135,7 +228,7 @@ VIEWS.home=function(v){
     <div class="progress" style="margin:12px 0"><i style="width:${tp.total?tp.done/tp.total*100:0}%"></i></div>
     <p class="sub">今日任务 ${tp.done}/${tp.total} · ${PLAN_MODES[S.settings.planMode].name}（${PLAN_MODES[S.settings.planMode].min} 分钟）</p>
     <div class="btn-row">
-      <button class="btn" data-act="go" data-view="${nextTask?nextTask.view:"words"}">${nextTask?"继续学习："+esc(nextTask.name):"今日任务已完成，再背几个词"}</button>
+      <button class="btn" data-act="go" data-view="${nextTask?nextTask.view:"words"}" ${nextTask&&nextTask.arg!==undefined?`data-arg="${nextTask.arg}"`:""}>${nextTask?"继续学习："+esc(nextTask.name):"今日任务已完成，再背几个词"}</button>
       <button class="btn ghost" id="checkinBtn">${S.checkins[todayStr()]?"✓ 今日已打卡":"今日打卡"}</button>
     </div>
   </div>
@@ -150,23 +243,30 @@ VIEWS.home=function(v){
   <div class="card" style="padding:8px 18px">${tasks.map(t=>`
     <div class="task ${t.done?"done":""}">
       <button class="check" data-task="${t.id}" aria-label="标记完成">${t.done?"✓":""}</button>
-      <span class="task-name" data-act="go" data-view="${t.view}">${esc(t.name)}</span><small>约 ${t.min} 分钟</small>
+      <span class="task-name" data-act="go" data-view="${t.view}" ${t.arg!==undefined?`data-arg="${t.arg}"`:""}>${esc(t.name)}</span><small>约 ${t.min} 分钟</small>
     </div>`).join("")}
     <div class="btn-row"><button class="btn ghost small" data-act="go" data-view="plan">调整计划 / 补学</button></div>
   </div>
+  ${(()=>{const day=todayDayLesson();const prog=S.dayProgress[day.day]||{};
+    const doneN=["phon","words","grammar","listening","reading","dictation","quiz"].filter(k=>prog[k]).length;
+    return `<div class="card"><b>7 天日课 · 第 ${day.day} 天：${esc(day.title)}</b>
+    <p class="sub">发音 ${day.letters.join("/")} · 单词 ${day.words.length} 个 · 语法/听力/阅读/听写各一段（${doneN}/7）</p>
+    <div class="progress" style="margin:8px 0"><i style="width:${doneN/7*100}%"></i></div>
+    <button class="btn small" data-act="go" data-view="days" data-arg="${day.day}">打开今天的日课</button>
+    <button class="btn ghost small" data-act="go" data-view="days">全部 7 天 / 补学</button></div>`;})()}
   <h2>学习模块</h2>
   <div class="grid">
-    ${[["phonetics","♪","音标","KK + IPA"],["words","✿","单词","每日新词"],["grammar","✎","语法","从零开始"],["listening","🎧","听力","分级训练"],["speaking","❀","口语","场景跟读"],["reading","📖","阅读","点词查义"],["writing","✉","写作","日记造句"],["translate","⇄","翻译","句子练习"],["cet4","🎓","四级专区","原创模拟题"],["wrong","✗","错题本",S.wrong.length+" 道待复习"],["stats","🌱","统计花园","成长记录"],["settings","⚙","设置","目标与数据"]].map(([view,ico,name,sub])=>`
+    ${[["days","✿","7天日课","每天一课"],["phonetics","♪","音标","KK + IPA"],["words","✿","单词","每日新词"],["grammar","✎","语法","从零开始"],["listening","🎧","听力","分级训练"],["speaking","❀","口语","场景跟读"],["reading","📖","阅读","点词查义"],["writing","✉","写作","日记造句"],["translate","⇄","翻译","句子练习"],["cet4","🎓","四级专区","原创模拟题"],["wrong","✗","错题本",S.wrong.length+" 道待复习"],["stats","🌱","统计花园","成长记录"],["settings","⚙","设置","目标与数据"]].map(([view,ico,name,sub])=>`
     <button class="tile" data-act="go" data-view="${view}"><span class="t-ico">${ico}</span>${name}<small>${sub}</small></button>`).join("")}
   </div>
   ${S.testResult?`<div class="card"><b>我的水平测试</b><p class="sub">得分 ${S.testResult.score}/${S.testResult.total} · 薄弱项：${esc(S.testResult.weak.join("、")||"暂无明显短板")}</p><button class="btn ghost small" data-act="go" data-view="test">重新测试</button></div>`
   :`<div class="card"><b>还没做水平测试</b><p class="sub">15 道小题，测出你的薄弱项，帮你定计划。</p><button class="btn small" data-act="go" data-view="test">开始测试</button></div>`}`;
   $$("[data-task]",v).forEach(b=>b.addEventListener("click",()=>{const d=todayStr();
     S.tasks[d].done[b.dataset.task]=!S.tasks[d].done[b.dataset.task];
-    if(S.tasks[d].done[b.dataset.task]){S.growth+=5;S.checkins[d]=true;}
+    if(S.tasks[d].done[b.dataset.task]){awardOnce("task|"+d+"|"+b.dataset.task,5);S.checkins[d]=true;}
     save();go("home");}));
   $("#checkinBtn",v).addEventListener("click",()=>{if(S.checkins[todayStr()]){toast("今天已经打过卡啦");return;}
-    S.checkins[todayStr()]=true;S.growth+=3;save();toast("打卡成功，花园又长大一点 🌱");go("home");});
+    S.checkins[todayStr()]=true;awardOnce("checkin|"+todayStr(),3);save();toast("打卡成功，花园又长大一点 🌱");go("home");});
 };
 // ---------- 水平测试 ----------
 VIEWS.test=function(v){
@@ -182,6 +282,8 @@ VIEWS.test=function(v){
     $("#skipTest",v).addEventListener("click",()=>{S.seenIntro=true;save();go("home");});
     $$("#opts .opt",v).forEach(b=>b.addEventListener("click",()=>{
       const i=+b.dataset.i,right=i===q.ans;answers.push({cat:q.cat,right});
+      if(!right)addWrong(q.cat==="字母音标"?"音标":q.cat==="基础词汇"?"单词":q.cat==="基础语法"?"语法":q.cat==="听力理解"?"听力":"阅读",
+        q.q,q.options,q.ans,q.why,{source:"入学测试",type:q.listen?"listen-choice":"choice",listenText:q.listen||"",userAnswer:q.options[i]});
       $$("#opts .opt",v).forEach((o,j)=>{o.disabled=true;if(j===q.ans)o.classList.add("right");else if(j===i)o.classList.add("wrong");});
       $("#fb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"答对了 ✓":"答错了"} ${esc(q.why)}</div>
       <button class="btn" id="nextQ">${idx+1<LEVEL_TEST.length?"下一题":"查看结果"}</button>`;
@@ -206,9 +308,11 @@ VIEWS.test=function(v){
 };
 // ---------- 音标 ----------
 VIEWS.phonetics=function(v,arg){
-  if(arg)return phonDetail(v,arg);
+  if(arg&&String(arg).startsWith("letter:")){/* 从日课跳来时预选字母 */ }
+  else if(arg)return phonDetail(v,arg);
   const groups=[...new Set(PHONEMES.map(p=>p.g))];
-  v.innerHTML=`<h1>音标学习</h1><p class="sub">跟着周育如老师学 KK 音标（通用美式）。点音标直接听读法，点「讲解」看嘴型、技巧和跟读练习。</p>
+  const preselect=arg&&String(arg).startsWith("letter:")?String(arg).slice(7):null;
+  v.innerHTML=`<h1>音标学习</h1><p class="sub">跟着周育如老师学 KK 音标（通用美式）。点字母直接听常见发音；点音标听读法，「讲解」单独打开嘴型与跟读。${Object.keys(PHON_AUDIO).length?"":"<br><b>单音待补</b>：暂无经核听的美式单音录音，单音按钮已禁用，先听例词跟读，不用机器朗读冒充单音。"}</p>
   <div class="card"><b>我的 KK 课程进度</b>
     <label class="f">当前学到哪里（自己填写）</label>
     <input type="text" id="kkText" placeholder="例如：第 5 课 长元音" value="${esc(S.kkCourse.text)}">
@@ -216,46 +320,85 @@ VIEWS.phonetics=function(v,arg){
     <input type="range" id="kkPct" min="0" max="100" value="${S.kkCourse.pct}">
     <div class="btn-row"><button class="btn small" id="kkSave">保存进度</button></div></div>
   <h2>26 个字母：名称音 vs 常见发音</h2>
-  <p class="sub">名称音是念字母表时的音，常见发音是它在单词里最常发的音，两者不一样。比如 A 念 /eɪ/，但在 apple 里发 /æ/。</p>
-  <div class="letter-grid">${LETTERS.map(l=>`<button class="letter-tile" data-letter="${l.L}"><b>${l.L}</b><small>/${l.name}/ · /${l.sound}/</small></button>`).join("")}</div>
+  <p class="sub">点字母卡先听常见发音（如 A 在 apple 里的 /æ/），展开后可分别听名称音、单音、例词，或跟读三遍。</p>
+  <div class="letter-grid">${LETTERS.map(l=>`<button class="letter-tile" data-letter="${l.L}" aria-label="字母 ${l.L}，常见发音 /${esc(l.sound)}/"><b>${l.L}</b><small>/${esc(l.name)}/ · /${esc(l.sound)}/</small></button>`).join("")}</div>
   <div id="letterInfo"></div>
   ${groups.map(g=>`<h2>${g}</h2><div class="phon-grid">${PHONEMES.filter(p=>p.g===g).map(p=>`
-    <div class="phon-tile"><button class="phon-play" data-phon-play="${esc(p.kk)}" aria-label="听 /${esc(p.kk)}/ 的读法"><b>/${esc(p.kk)}/</b><small>${S.phonLearned[p.kk]?"✓ 已学 · ":""}▶ ${esc(p.words[0])}</small></button><button class="phon-more" data-phon="${esc(p.kk)}">讲解 ›</button></div>`).join("")}</div>`).join("")}
+    <div class="phon-tile"><button class="phon-play" data-phon-play="${esc(p.kk)}" aria-label="听 /${esc(p.kk)}/"><b>/${esc(p.kk)}/</b><small>${S.phonLearned[p.kk]?"✓ 已学 · ":""}${phonAudioSrc(p.kk)?"▶ 单音":"▶ 例词 "+esc(p.words[0])+"（单音待补）"}</small></button><button class="phon-more" data-phon="${esc(p.kk)}">讲解 ›</button></div>`).join("")}</div>`).join("")}
   <h2>易混淆音对比</h2>
-  <div class="card" style="padding:8px 18px">${CONFUSE_PAIRS.map(([a,b,note])=>`
-    <div class="line-row"><span><b>/${a}/</b> vs <b>/${b}/</b><br><small class="sub">${esc(note)}</small></span>
-    <span><button class="speak-btn" data-phon-play="${a}">▶ /${a}/</button><button class="speak-btn" data-phon-play="${b}">▶ /${b}/</button></span></div>`).join("")}</div>
+  <div class="card" style="padding:8px 18px">${CONFUSE_PAIRS.map(pr=>`
+    <div class="line-row"><span><b>/${pr.a}/</b> ${esc(pr.left)} vs <b>/${pr.b}/</b> ${esc(pr.right)}<br><small class="sub">${esc(pr.note)}</small></span>
+    <span><button class="speak-btn" data-confuse-word="${esc(pr.left)}">▶ 听 ${esc(pr.left)}</button><button class="speak-btn" data-confuse-word="${esc(pr.right)}">▶ 听 ${esc(pr.right)}</button></span></div>`).join("")}</div>
   <h2>KK 与美式 IPA 对照表</h2>
   <p class="sub">KK 是周育如老师课程用的标音系统，IPA 是国际音标。发音相同，只是写法不同，别混淆。</p>
   <div class="card"><table class="kk"><tr><th>KK</th><th>美式 IPA</th><th>例词</th></tr>
   ${PHONEMES.map(p=>`<tr><td>/${esc(p.kk)}/</td><td>/${esc(p.ipa)}/</td><td>${esc(p.words[0])}</td></tr>`).join("")}</table></div>
   <h2>发音小课堂</h2>
-  ${PHON_LESSONS.map((l,i)=>`<div class="card"><b>${esc(l.title)}</b><p>${esc(l.body)}</p>
+  ${PHON_LESSONS.map(l=>`<div class="card"><b>${esc(l.title)}</b><p>${esc(l.body)}</p>
     ${l.ex.map(([en,note])=>`<div class="ex"><span class="en">${esc(en)}</span><button class="speak-btn" data-act="speak" data-text="${esc(en.replace(/[^A-Za-z ]/g,""))}">▶ 听</button><br><span class="sub">${esc(note)}</span></div>`).join("")}</div>`).join("")}`;
   $("#kkPct",v).addEventListener("input",e=>$("#kkPctVal",v).textContent=e.target.value);
   $("#kkSave",v).addEventListener("click",()=>{S.kkCourse={text:$("#kkText",v).value.trim(),pct:+$("#kkPct",v).value};save();toast("KK 课程进度已保存");});
-  $$("[data-letter]",v).forEach(b=>b.addEventListener("click",()=>{const l=LETTERS.find(x=>x.L===b.dataset.letter);
-    speak(l.L);
-    $("#letterInfo",v).innerHTML=`<div class="card"><b>字母 ${l.L}</b>
-    <p>名称音 /${l.name}/ <button class="speak-btn" data-act="speak" data-text="${l.L}">▶ 听名称音</button><br>
-    常见发音 /${l.sound}/，例词 <b>${esc(l.word)}</b> <button class="speak-btn" data-act="speak" data-text="${esc(l.word)}">▶ 听例词</button></p></div>`;
-    $("#letterInfo",v).scrollIntoView({behavior:"smooth",block:"nearest"});}));
-  $$("[data-phon-play]",v).forEach(b=>b.addEventListener("click",()=>{const p=PHONEMES.find(x=>x.kk===b.dataset.phonPlay);if(p)speak(p.words[0],{slow:true});}));
+  function selectLetter(l,play=true){
+    $$("[data-letter]",v).forEach(b=>b.classList.toggle("selected",b.dataset.letter===l.L));
+    const hasSingle=!!phonAudioSrc(l.kk);
+    $("#letterInfo",v).innerHTML=`<div class="card letter-panel"><b style="font-size:1.3rem">字母 ${l.L}</b>
+    <p>当前发音（常见音）<b>/${esc(l.sound)}/</b> · 例词 <b>${esc(l.word)}</b><br>
+    <span class="sub">名称音 /${esc(l.name)}/（念字母表时的音）${l.note?"<br>"+esc(l.note):""}</span></p>
+    <div class="btn-row">
+      <button class="btn ghost small" id="ltName">▶ 名称音 /${esc(l.name)}/</button>
+      ${hasSingle?`<button class="btn ghost small" data-phon-single="${esc(l.kk)}">▶ 单音 /${esc(l.sound)}/</button>`
+        :`<button class="btn ghost small" disabled title="暂无经核听的美式单音录音">单音 /${esc(l.sound)}/（单音待补）</button>`}
+      <button class="btn ghost small" id="ltWord">▶ 例词 ${esc(l.word)}</button>
+      ${hasSingle?`<button class="btn small" id="ltFollow">跟读三遍 /${esc(l.sound)}/ ×3 + ${esc(l.word)}</button>`
+        :`<button class="btn small" id="ltFollowWord">跟读三遍（例词）${esc(l.word)} ×3</button>`}
+      <button class="btn ghost small" id="ltStop">■ 停止</button>
+    </div>
+    ${hasSingle?"":'<p class="sub">单音待补：没有经核听的单音录音前不冒充播放；先用例词跟读，单音补齐后这里自动启用。</p>'}
+    </div>`;
+    $("#ltName",v).addEventListener("click",()=>speak(l.L));
+    $("#ltWord",v).addEventListener("click",()=>speak(l.word,{slow:true}));
+    $("#ltStop",v).addEventListener("click",stopSpeak);
+    const fw=$("#ltFollowWord",v);
+    if(fw)fw.addEventListener("click",()=>speakSeq([{text:l.word},{text:l.word},{text:l.word}],{slow:true}));
+    const f=$("#ltFollow",v);
+    if(f)f.addEventListener("click",()=>{const src=phonAudioSrc(l.kk);
+      speakSeq([{audio:src},{audio:src},{audio:src},{text:l.word}]);});
+    if(play){ // 默认一按听常见发音：有单音播单音，没有则慢读例词并明确标注
+      if(hasSingle)playPhon(l.kk);else speak(l.word,{slow:true});
+    }
+  }
+  $$("[data-letter]",v).forEach(b=>b.addEventListener("click",()=>{
+    const l=LETTERS.find(x=>x.L===b.dataset.letter);selectLetter(l,true);
+    $("#letterInfo",v).scrollIntoView({behavior:"smooth",block:"nearest"});
+  }));
+  if(preselect){const l=LETTERS.find(x=>x.L===preselect);if(l)selectLetter(l,false);}
+  $$("[data-phon-play]",v).forEach(b=>b.addEventListener("click",()=>{
+    const p=PHONEMES.find(x=>x.kk===b.dataset.phonPlay);if(!p)return;
+    if(phonAudioSrc(p.kk))playPhon(p.kk);else speak(p.words[0],{slow:true});
+  }));
+  $$("[data-confuse-word]",v).forEach(b=>b.addEventListener("click",()=>speak(b.dataset.confuseWord,{slow:true})));
   $$("[data-phon]",v).forEach(b=>b.addEventListener("click",()=>go("phonetics",b.dataset.phon)));
 };
 function phonDetail(v,kk){
+  const unscored=String(kk).endsWith("|retry");kk=String(kk).replace("|retry","");
   const p=PHONEMES.find(x=>x.kk===kk);if(!p)return go("phonetics");
-  const others=shuffle(PHONEMES.filter(x=>x.kk!==kk&&x.g===p.g)).slice(0,2);
-  const quizWord=p.words[Math.floor(Math.random()*p.words.length)];
-  const quizOpts=shuffle([p,...others]);
+  const quiz=PHON_QUIZ.find(q=>q[0]===kk);
+  const quizWord=quiz?quiz[1]:p.words[0];
+  const quizAsk=quiz?quiz[2]:`${quizWord} 里目标音是什么？`;
+  const optKks=BloomLogic.phonQuizOptions(PHONEMES,kk);
+  const quizOpts=shuffle(optKks.map(k=>PHONEMES.find(x=>x.kk===k)));
+  const scoredKey="phonquiz|"+kk+"|"+Date.now();
   v.innerHTML=`<button class="btn ghost small" data-act="go" data-view="phonetics">← 返回音标</button>
   <div class="card" style="text-align:center">
     <div class="big-word">/${esc(p.kk)}/</div>
-    <p class="sub">KK /${esc(p.kk)}/ · 美式 IPA /${esc(p.ipa)}/ · ${esc(p.g)}</p>
+    <div class="line-row"><span>KK（周育如课程）</span><b>/${esc(p.kk)}/</b></div>
+    <div class="line-row"><span>美式 IPA</span><b>/${esc(p.ipa)}/</b></div>
+    <p class="sub">${esc(p.g)} · 发音相同，写法不同</p>
     <div class="btn-row" style="justify-content:center">
-      <button class="btn small" data-act="speak" data-text="${esc(p.words[0])}">▶ 单次播放例词</button>
-      <button class="btn ghost small" data-act="speak" data-text="${esc(p.words[0])}" data-loop="1">↻ 循环播放</button>
-      <button class="btn ghost small" data-act="speak" data-text="${esc(p.words[0])}" data-slow="1">🐢 慢速播放</button>
+      ${phonBtnHTML(p.kk,"▶ 单音 /"+p.kk+"/")}
+      <button class="btn small" data-act="speak" data-text="${esc(p.words[0])}">▶ 例词 ${esc(p.words[0])}</button>
+      <button class="btn ghost small" data-act="speak" data-text="${esc(p.words[0])}" data-loop="1">↻ 循环例词</button>
+      <button class="btn ghost small" data-act="speak" data-text="${esc(p.words[0])}" data-slow="1">🐢 慢速例词</button>
       <button class="btn ghost small" id="stopBtn">■ 停止</button>
     </div>
     <button class="btn ${S.phonLearned[p.kk]?"green":"ghost"} small" id="learnedBtn">${S.phonLearned[p.kk]?"✓ 已学会":"标记已学会"}</button>
@@ -271,41 +414,78 @@ function phonDetail(v,kk){
     <button class="speak-btn" data-act="speak" data-text="${esc(p.ex)}" data-slow="1">🐢 慢速</button></div>
     ${recHTML(p.ex)}</div>
   <h2>听音辨别小练习</h2>
-  <div class="card"><p>点播放，听到的单词里含有哪个音标？</p>
-    <button class="btn small" data-act="speak" data-text="${esc(quizWord)}">▶ 播放单词</button>
-    <div id="phonQuiz">${quizOpts.map(o=>`<button class="opt" data-kk="${esc(o.kk)}">/${esc(o.kk)}/（如 ${esc(o.words[0])}）</button>`).join("")}</div>
+  <div class="card"><p><b>${esc(quizAsk)}</b></p>
+    <button class="btn small" data-act="speak" data-text="${esc(quizWord)}">▶ 播放 ${esc(quizWord)}</button>
+    <div id="phonQuiz">${quizOpts.map(o=>`<button class="opt" data-kk="${esc(o.kk)}">KK /${esc(o.kk)}/ · IPA /${esc(o.ipa)}/</button>`).join("")}</div>
     <div id="phonFb"></div></div>`;
   $("#stopBtn",v).addEventListener("click",stopSpeak);
-  $("#learnedBtn",v).addEventListener("click",()=>{S.phonLearned[p.kk]=!S.phonLearned[p.kk];if(S.phonLearned[p.kk])S.growth+=3;save();go("phonetics",kk);});
+  $("#learnedBtn",v).addEventListener("click",()=>{
+    if(!S.phonLearned[p.kk]){S.phonLearned[p.kk]=true;awardOnce("phon|"+p.kk,3);completeTask("phon");save();}
+    go("phonetics",kk);});
   $$("#phonQuiz .opt",v).forEach(b=>b.addEventListener("click",()=>{
-    const right=b.dataset.kk===p.kk;recordAnswer("音标",right);
+    const right=b.dataset.kk===p.kk;
+    if(unscored){/* 订正练习不计分、不入错题 */}
+    else if(!recordAnswer("音标",right,scoredKey))return;
     $$("#phonQuiz .opt",v).forEach(o=>{o.disabled=true;if(o.dataset.kk===p.kk)o.classList.add("right");else if(o===b)o.classList.add("wrong");});
-    if(!right)addWrong("音标",`听单词 ${quizWord}，选所含音标`,quizOpts.map(o=>"/"+o.kk+"/"),quizOpts.findIndex(o=>o.kk===p.kk),`${quizWord} 含有 /${p.kk}/。${p.tip}`);
-    $("#phonFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"答对了 ✓":"答错了"} 单词是 <b>${esc(quizWord)}</b>，含有 /${esc(p.kk)}/。</div>
-    <button class="btn ghost small" id="againQuiz">再来一题</button>`;
-    $("#againQuiz",v).addEventListener("click",()=>go("phonetics",kk));}));
+    if(!right&&!unscored)addWrong("音标",quizAsk,quizOpts.map(o=>"KK /"+o.kk+"/"),quizOpts.findIndex(o=>o.kk===p.kk),
+      `${quizWord} 的目标音是 KK /${p.kk}/（IPA /${p.ipa}/）。${p.tip}`,
+      {source:"音标辨音",type:"listen-choice",listenText:quizWord,userAnswer:"/"+b.dataset.kk+"/"});
+    $("#phonFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"答对了 ✓":"答错了"} ${esc(quizAsk)} 答案是 <b>KK /${esc(p.kk)}/</b>（IPA /${esc(p.ipa)}/）。</div>
+    <button class="btn ghost small" id="againQuiz">再来一题（不计分订正）</button>`;
+    $("#againQuiz",v).addEventListener("click",()=>go("phonetics",kk+"|retry"));}));
 }
 // ---------- 单词 ----------
-function wordQueue(){const due=dueWords();
-  const unseen=WORDS.filter(w=>!S.words[w.w]||!S.words[w.w].seen);
-  const fresh=unseen.slice(0,S.settings.dailyWords);
-  const queue=[...due,...fresh.filter(w=>!due.includes(w))];
-  return{queue:queue.length?queue:shuffle(WORDS).slice(0,S.settings.dailyWords),dueCount:due.length,freshCount:fresh.length};}
+function getDailyPlan(){
+  const d=todayStr();
+  if(!S.dailyPlan[d]){
+    S.dailyPlan[d]=BloomLogic.buildDailyPlan(WORDS.map(w=>w.w),S.words,S.settings.dailyWords,d);
+    save();
+  }
+  return S.dailyPlan[d];
+}
+function glossLookup(word){
+  const wd=String(word).toLowerCase();
+  for(let i=0;i<READING_GLOSS.length;i++)if(READING_GLOSS[i][wd])return READING_GLOSS[i][wd];
+  const w=WORDS.find(x=>x.w===wd);
+  if(w)return {base:w.w,pos:w.pos,cn:w.cn,ipa:w.ipa};
+  return null;
+}
 VIEWS.words=function(v){
-  const {queue,dueCount,freshCount}=wordQueue();
-  let mode="card",idx=0;
+  const plan=getDailyPlan();
+  const byName=n=>WORDS.find(w=>w.w===n);
+  const queue=[...plan.review,...plan.fresh.slice(plan.freshPos||0)].map(byName).filter(Boolean);
+  let mode=plan.mode||"card";
+  let idx=Math.min(plan.pos||0,queue.length);
   const modes=[["card","卡片"],["en2cn","看英选中文"],["cn2en","看中文选英文"],["listen","听音选词"],["spell","拼写"],["fill","例句填空"],["random","随机测试"]];
+  const learnedToday=(plan.freshPos||0)+Math.max(0,idx-plan.review.length);
   v.innerHTML=`<h1>每日单词</h1>
-  <p class="sub">今日队列 ${queue.length} 个（到期复习 ${dueCount} · 新词 ${freshCount}）。复习周期 1/3/7/14/30 天，答对自动延后，答错明天再复习。</p>
+  <p class="sub">今日新词 ${plan.fresh.length} 个（已学 ${Math.min(learnedToday,plan.fresh.length)}）· 到期复习 ${plan.review.length} 个。名单与位置按日期保存，刷新/切换模式不改变配额。复习周期 1/3/7/14/30 天，答错次日复习。</p>
   <div class="seg" id="wordModes">${modes.map(([m,n])=>`<button data-mode="${m}" class="${m===mode?"active":""}">${n}</button>`).join("")}</div>
   <div id="wordArea"></div>
-  <div class="card"><b>我的收藏</b><div id="favList"></div></div>`;
-  function renderFavs(){const favs=WORDS.filter(w=>S.words[w.w]&&S.words[w.w].fav);
-    $("#favList",v).innerHTML=favs.length?favs.map(w=>`<span class="chip">${esc(w.w)} ${esc(w.cn)}</span>`).join("")+S.customWords.map(w=>`<span class="chip green">${esc(w)}</span>`).join(""):'<p class="sub">还没有收藏，学单词时点 ☆ 收藏。</p>';}
+  <div class="card"><b>我的收藏 / 生词本</b><p class="sub">点生词可重新打开复习。</p><div id="favList"></div><div id="favDetail"></div></div>`;
+  function renderFavs(){
+    const favs=WORDS.filter(w=>S.words[w.w]&&S.words[w.w].fav);
+    const customs=S.customWords.filter(w=>!WORDS.some(x=>x.w===w));
+    $("#favList",v).innerHTML=(favs.length||customs.length)
+      ?favs.map(w=>`<button class="chip chip-btn" data-fav-word="${esc(w.w)}">${esc(w.w)} ${esc(w.cn)}</button>`).join("")
+       +customs.map(w=>{const g=glossLookup(w);return `<button class="chip green chip-btn" data-fav-word="${esc(w)}">${esc(w)}${g?" "+esc(g.cn):""}</button>`;}).join("")
+      :'<p class="sub">还没有收藏，学单词时点 ☆ 收藏，阅读里点词也能收藏。</p>';
+    $$("[data-fav-word]",v).forEach(b=>b.addEventListener("click",()=>{
+      const wd=b.dataset.favWord,g=glossLookup(wd),w=byName(wd);
+      $("#favDetail",v).innerHTML=`<div class="feedback"><b>${esc(wd)}</b> ${w?esc(w.ipa):""} ${g?esc(g.pos)+" "+esc(g.cn)+(g.base!==wd?"（原形 "+esc(g.base)+"）":""):""}
+      <button class="speak-btn" data-act="speak" data-text="${esc(wd)}">▶ 发音</button>
+      ${w?`<br><span class="sub">${esc(w.ex)} ${esc(w.excn)}</span>`:""}
+      <br><button class="speak-btn" id="unfav">移出收藏</button></div>`;
+      speak(wd);
+      $("#unfav",v).addEventListener("click",()=>{
+        if(S.words[wd])S.words[wd].fav=false;
+        S.customWords=S.customWords.filter(x=>x!==wd);save();renderFavs();$("#favDetail",v).innerHTML="";});
+    }));
+  }
   renderFavs();
   function wordDetailHTML(w){const st=S.words[w.w]||{};
     return `<p><b>${esc(w.pos)}</b> ${esc(w.cn)}</p>
-    <p class="sub">搭配：${esc(w.col)}</p>
+    <p class="sub">搭配：${esc(w.col)}${st.due?`<br>下次复习：<b>${esc(st.due)}</b>`:""}</p>
     <div class="ex"><span class="en">${esc(w.ex)}</span><button class="speak-btn" data-act="speak" data-text="${esc(w.ex)}">▶</button><br><span class="sub">${esc(w.excn)}</span></div>
     <div class="ex"><span class="en">${esc(w.cet)}</span><button class="speak-btn" data-act="speak" data-text="${esc(w.cet)}">▶</button><br><span class="sub">四级常用例句</span></div>
     <p class="sub">易混淆：${esc(w.conf)}${w.root?"<br>词根词缀："+esc(w.root):""}</p>
@@ -314,38 +494,87 @@ VIEWS.words=function(v){
       ${["陌生","有点印象","熟悉"].map((n,i)=>`<button class="btn ${st.familiar===["new","half","known"][i]?"green":"ghost"} small" data-fam="${["new","half","known"][i]}">${n}</button>`).join("")}
     </div>`;
   }
-  function bindDetail(w){const fb=$("#favBtn",v);if(fb)fb.addEventListener("click",()=>{const st=S.words[w.w]=S.words[w.w]||{stage:0};st.fav=!st.fav;save();render();renderFavs();});
-    $$("[data-fam]",v).forEach(b=>b.addEventListener("click",()=>{const st=S.words[w.w]=S.words[w.w]||{stage:0};st.familiar=b.dataset.fam;st.seen=true;save();render();}));}
-  function next(){idx++;if(idx>=queue.length){$("#wordArea",v).innerHTML=`<div class="card empty">✿ 今日单词队列学完了<br><button class="btn" style="margin-top:12px" id="againWords">再来一组</button></div>`;
-      $("#againWords",v).addEventListener("click",()=>go("words"));return;}render();}
-  function answer(w,right,why){recordAnswer("单词",right);srsUpdate(w.w,right);
-    if(!right)addWrong("单词",`${w.w} ${w.ipa} 的意思是？`,[w.cn],0,why||`${w.w} = ${w.cn}。${w.ex}`);}
-  function render(){const w=queue[idx];const area=$("#wordArea",v);
-    const head=`<p class="sub">第 ${idx+1}/${queue.length} 个</p><div class="progress"><i style="width:${idx/queue.length*100}%"></i></div>`;
-    const m=mode==="random"?["en2cn","cn2en","listen","spell","fill"][Math.floor(Math.random()*5)]:mode;
+  function bindDetail(w){const fb=$("#favBtn",v);if(fb)fb.addEventListener("click",()=>{const st=S.words[w.w]=S.words[w.w]||{stage:0};st.fav=!st.fav;save();render(false);renderFavs();});
+    $$("[data-fam]",v).forEach(b=>b.addEventListener("click",()=>{const st=S.words[w.w]=S.words[w.w]||{stage:0};st.familiar=b.dataset.fam;save();render(false);}));}
+  function persistPos(){plan.pos=idx;plan.mode=mode;save();}
+  function next(){idx++;persistPos();render(true);}
+  // 计分入口：同一次作答只计一次；订正走 correction，不进这里
+  function answer(w,right,extra={}){
+    plan.answered=plan.answered||{};
+    if(plan.answered[idx])return {due:(S.words[w.w]||{}).due||""};
+    plan.answered[idx]=true;save();
+    const key="word|"+todayStr()+"|"+idx+"|"+w.w;
+    if(!recordAnswer("单词",right,key))return {due:(S.words[w.w]||{}).due||""};
+    const srs=srsUpdate(w.w,right);
+    if(!right)addWrong("单词",extra.q||`${w.w} ${w.ipa} 的意思是？`,extra.options||[w.cn],extra.ans??0,
+      extra.why||`${w.w} = ${w.cn}。${w.ex}`,
+      {source:"每日单词",type:extra.type||"choice",listenText:extra.listenText||"",userAnswer:extra.userAnswer??"",answerText:w.w});
+    return srs;
+  }
+  function render(advance){
+    const area=$("#wordArea",v);
+    if(idx>=queue.length){
+      completeTask("words");
+      area.innerHTML=`<div class="card empty">✿ 今日单词学完了（新词 ${plan.fresh.length} 个${plan.review.length?"，复习 "+plan.review.length+" 个":""}）<br>
+      <span class="sub">下次复习日期已按 1/3/7/14/30 天排好。想多练可以去错题本重练，或打开今天的日课。</span>
+      <div class="btn-row" style="justify-content:center"><button class="btn ghost" data-act="go" data-view="wrong">去错题本</button>
+      <button class="btn" data-act="go" data-view="days" data-arg="${todayDayLesson().day}">今天的日课</button></div></div>`;
+      return;
+    }
+    const w=queue[idx];
+    if(plan.answered&&plan.answered[idx]){
+      area.innerHTML=`<div class="card"><p class="sub">第 ${idx+1}/${queue.length} 个 · 本题已作答计分，换模式/刷新不重复计分</p>
+      <div class="big-word">${esc(w.w)}</div><div class="ipa">${esc(w.ipa)}</div>${wordDetailHTML(w)}
+      <button class="btn" id="answeredNext">下一个</button></div>`;
+      bindDetail(w);
+      $("#answeredNext",v).addEventListener("click",next);return;
+    }
+    const isReview=idx<plan.review.length;
+    const head=`<p class="sub">${isReview?"复习":"新词"} · 第 ${idx+1}/${queue.length} 个</p><div class="progress"><i style="width:${idx/queue.length*100}%"></i></div>`;
+    const m=mode==="random"?["en2cn","cn2en","listen","spell","fill"][idx%5]:mode;
+    let scored=false; // 本题是否已计分，订正不重复计分、不推进 SRS
     if(m==="card"){area.innerHTML=head+`<div class="card flashcard" id="fc"><div class="flash-inner">
       <div class="flash-face"><div class="big-word">${esc(w.w)}</div><div class="ipa">${esc(w.ipa)}</div>
       <button class="btn small" data-act="speak" data-text="${esc(w.w)}">▶ 听发音</button><p class="sub">点卡片翻面看释义</p></div>
       <div class="flash-face flash-back" style="overflow:auto;justify-content:flex-start;text-align:left">${wordDetailHTML(w)}</div>
-      </div></div>
+      </div></div><div id="cardFb"></div>
       <div class="btn-row"><button class="btn green" id="knowBtn">认识 ✓</button><button class="btn ghost" id="unknowBtn">不认识</button></div>`;
       $("#fc",v).addEventListener("click",e=>{if(!e.target.closest("button"))$("#fc",v).classList.toggle("flipped");});
       bindDetail(w);
-      $("#knowBtn",v).addEventListener("click",()=>{answer(w,true);next();});
-      $("#unknowBtn",v).addEventListener("click",()=>{answer(w,false);toast("已加入错题本，明天复习");next();});
+      const judge=right=>{if(scored)return;scored=true;
+        $("#knowBtn",v).disabled=true;$("#unknowBtn",v).disabled=true;
+        const srs=answer(w,right);
+        $("#cardFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"认识 ✓":"已加入错题本"} · 下次复习：<b>${srs?srs.due:""}</b></div>
+        <button class="btn" id="cardNext">下一个</button>`;
+        $("#cardNext",v).addEventListener("click",next);};
+      $("#knowBtn",v).addEventListener("click",()=>judge(true));
+      $("#unknowBtn",v).addEventListener("click",()=>judge(false));
     }else if(m==="spell"||m==="fill"){
       const isFill=m==="fill";
-      const prompt=isFill?w.ex.replace(new RegExp(w.w,"i"),"_____"):null;
+      const prompt=isFill?w.ex.replace(new RegExp("\\b"+w.w+"\\b","i"),"_____"):null;
       area.innerHTML=head+`<div class="card">${isFill?`<p>例句填空：</p><p class="en" style="font-size:1.1rem"><b>${esc(prompt)}</b></p><p class="sub">${esc(w.excn)}（提示：${esc(w.cn)}）</p>`
-        :`<p>听发音，拼写单词（${esc(w.cn)}）</p><button class="btn small" data-act="speak" data-text="${esc(w.w)}">▶ 听发音</button>`}
+        :`<p>听发音，拼写单词（${esc(w.cn)} ${esc(w.ipa)}）</p><button class="btn small" data-act="speak" data-text="${esc(w.w)}">▶ 听发音</button>`}
         <label class="f">输入英文单词</label><input type="text" id="spellInput" autocomplete="off" autocapitalize="none">
         <div class="btn-row"><button class="btn" id="spellCheck">检查</button></div><div id="spellFb"></div></div>`;
       $("#spellCheck",v).addEventListener("click",()=>{
-        const val=$("#spellInput",v).value.trim().toLowerCase(),right=val===w.w.toLowerCase();
-        answer(w,right,`正确拼写是 ${w.w}。`);
-        $("#spellFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"拼对了 ✓":"不对，正确拼写是 <b>"+esc(w.w)+"</b>"} ${esc(w.ipa)} ${esc(w.cn)}</div>
-        <button class="btn" id="spellNext">下一个</button>`;
-        $("#spellNext",v).addEventListener("click",next);});
+        const val=$("#spellInput",v).value.trim();
+        const right=val.toLowerCase()===w.w.toLowerCase();
+        if(!scored){
+          scored=true;$("#spellCheck",v).disabled=true;$("#spellInput",v).disabled=true;
+          const srs=answer(w,right,{type:isFill?"fill":"spell",q:isFill?`例句填空：${prompt}（${w.cn}）`:`拼写：${w.cn} ${w.ipa}`,
+            options:[],why:`正确拼写是 ${w.w} ${w.ipa}，${w.cn}。`,listenText:isFill?"":w.w,userAnswer:val});
+          $("#spellFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"拼对了 ✓":"不对，正确拼写是 <b>"+esc(w.w)+"</b>"} ${esc(w.ipa)} ${esc(w.cn)} · 下次复习：<b>${srs?srs.due:""}</b></div>
+          ${right?"":'<button class="btn ghost" id="spellRetry">订正：再拼一次（不计分）</button>'} <button class="btn" id="spellNext">下一个</button>`;
+          $("#spellNext",v).addEventListener("click",next);
+          const rt=$("#spellRetry",v);
+          if(rt)rt.addEventListener("click",()=>{ // 订正可反复，不计分、不推进 SRS
+            $("#spellInput",v).disabled=false;$("#spellInput",v).value="";$("#spellInput",v).focus();
+            rt.textContent="检查订正";
+            rt.onclick=()=>{const v2=$("#spellInput",v).value.trim().toLowerCase();
+              toast(v2===w.w.toLowerCase()?"订正正确 ✓（不计分）":"还不对，正确拼写是 "+w.w);};
+          });
+        }
+      });
     }else{
       const others=shuffle(WORDS.filter(x=>x.w!==w.w)).slice(0,3);
       const opts=shuffle([w,...others]);
@@ -356,15 +585,20 @@ VIEWS.words=function(v){
         ${opts.map(o=>`<button class="opt" data-w="${esc(o.w)}">${m==="en2cn"?esc(o.cn):esc(o.w)}</button>`).join("")}</div><div id="wFb"></div></div>`;
       if(m==="listen")setTimeout(()=>speak(w.w),350);
       $$("#wOpts .opt",v).forEach(b=>b.addEventListener("click",()=>{
-        const right=b.dataset.w===w.w;answer(w,right);
+        if(scored)return;scored=true;
+        const right=b.dataset.w===w.w;
+        const srs=answer(w,right,{type:m==="listen"?"listen-choice":"choice",
+          q:m==="en2cn"?`${w.w} ${w.ipa} 的意思是？`:m==="cn2en"?`“${w.cn}”的英文是？`:"听发音，选出你听到的单词",
+          options:opts.map(o=>m==="en2cn"?o.cn:o.w),ans:opts.findIndex(o=>o.w===w.w),
+          listenText:m==="listen"?w.w:"",userAnswer:m==="en2cn"?(WORDS.find(x=>x.w===b.dataset.w)||{}).cn:b.dataset.w});
         $$("#wOpts .opt",v).forEach(o=>{o.disabled=true;if(o.dataset.w===w.w)o.classList.add("right");else if(o===b)o.classList.add("wrong");});
-        $("#wFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"答对了 ✓":"答错了"} <b>${esc(w.w)}</b> ${esc(w.ipa)} ${esc(w.pos)} ${esc(w.cn)}</div>
+        $("#wFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"答对了 ✓":"答错了"} <b>${esc(w.w)}</b> ${esc(w.ipa)} ${esc(w.pos)} ${esc(w.cn)} · 下次复习：<b>${srs?srs.due:""}</b></div>
         <button class="btn" id="wNext">下一个</button>`;
         $("#wNext",v).addEventListener("click",next);}));
     }}
-  $$("#wordModes button",v).forEach(b=>b.addEventListener("click",()=>{mode=b.dataset.mode;idx=0;
-    $$("#wordModes button",v).forEach(x=>x.classList.toggle("active",x===b));render();}));
-  render();
+  $$("#wordModes button",v).forEach(b=>b.addEventListener("click",()=>{mode=b.dataset.mode;persistPos(); // 切换模式不重置位置/配额
+    $$("#wordModes button",v).forEach(x=>x.classList.toggle("active",x===b));render(false);}));
+  render(true);
 };
 // ---------- 语法 ----------
 VIEWS.grammar=function(v,arg){
@@ -388,15 +622,20 @@ function grammarLesson(v,idx){const g=GRAMMAR[idx];if(!g)return go("grammar");
   <h3>易错点</h3><p>${esc(g.mistakes)}</p></div>
   <h2>随堂练习（原创模拟题）</h2><div class="card" id="gQuiz"></div>
   <button class="btn ${S.lessonsDone[idx]?"green":""}" id="doneLesson">${S.lessonsDone[idx]?"✓ 已完成本课":"标记完成本课"}</button>`;
-  $("#doneLesson",v).addEventListener("click",()=>{S.lessonsDone[idx]=!S.lessonsDone[idx];if(S.lessonsDone[idx])S.growth+=8;save();go("grammar",idx);});
+  $("#doneLesson",v).addEventListener("click",()=>{
+    if(!S.lessonsDone[idx]){S.lessonsDone[idx]=true;awardOnce("grammar|"+idx,8);completeTask("grammar");save();
+      toast("本课完成，首页今日任务已同步 ✿");}
+    go("grammar",idx);});
   let stage=0;const qs=[...g.quiz,...g.similar];
   function renderQ(){const [q,opts,ans,why]=qs[stage];
     $("#gQuiz",v).innerHTML=`<p><b>${stage===0?"练习题":"巩固题（类似题）"}：</b>${esc(q)}</p>
     ${opts.map((o,i)=>`<button class="opt" data-i="${i}">${esc(o)}</button>`).join("")}<div id="gFb"></div>`;
+    let gScored=false;
     $$("#gQuiz .opt",v).forEach(b=>b.addEventListener("click",()=>{
-      const i=+b.dataset.i,right=i===ans;recordAnswer("语法",right);
+      if(gScored)return;gScored=true;
+      const i=+b.dataset.i,right=i===ans;recordAnswer("语法",right,"grammar|"+idx+"|"+stage+"|"+Date.now());
       $$("#gQuiz .opt",v).forEach((o,j)=>{o.disabled=true;if(j===ans)o.classList.add("right");else if(j===i)o.classList.add("wrong");});
-      if(!right)addWrong("语法",q,opts,ans,why);
+      if(!right)addWrong("语法",q,opts,ans,why,{source:"语法课",type:"choice",userAnswer:opts[i]});
       $("#gFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"答对了 ✓":"答错了。为什么这样选："}${esc(why)}</div>
       ${stage+1<qs.length?`<button class="btn" id="gNext">${right?"再做一道巩固题":"做一道类似题巩固"}</button>`:`<p class="sub">本课练习完成 ✿</p>`}`;
       const nb=$("#gNext",v);if(nb)nb.addEventListener("click",()=>{stage++;renderQ();});}));}
@@ -428,31 +667,50 @@ function listeningDetail(v,idx){const l=LISTENING[idx];if(!l)return go("listenin
     <div class="btn-row"><button class="btn small" id="dictPlay">▶ 播放这句</button></div>
     <input type="text" id="dictInput" placeholder="写下你听到的英文" autocomplete="off" autocapitalize="none">
     <div class="btn-row"><button class="btn" id="dictCheck">检查听写</button></div><div id="dictFb"></div></div>
-  <div class="card"><b>跟读训练</b>${recHTML(l.sentences[0][0])}</div>
+  <div class="card"><b>跟读训练</b>
+    <label class="f">选择要跟读的句子</label><select id="recIdx">${l.sentences.map((_,i)=>`<option value="${i}">第 ${i+1} 句</option>`).join("")}</select>
+    <div id="recBox"></div></div>
   <button class="btn ${S.listeningDone[idx]?"green":""}" id="doneListen">${S.listeningDone[idx]?"✓ 已完成":"标记完成"}</button>`;
   function renderSents(){$("#sentList",v).innerHTML=l.sentences.map(([en,cn],i)=>`<div class="card" style="padding:14px 18px">
     <b>第 ${i+1} 句</b> ${showEn?`<span class="en">${esc(en)}</span>`:'<span class="sub">（原文已隐藏）</span>'}
     ${showCn?`<br><span class="sub">${esc(cn)}</span>`:""}
     <div class="btn-row"><button class="btn ghost small" data-play="${i}">▶ 播放</button>
     <button class="btn ghost small" data-loop="${i}">↻ 单句循环</button></div></div>`).join("");
-    $$("[data-play]",v).forEach(b=>b.addEventListener("click",()=>{const old=S.settings.rate;S.settings.rate=old*speed;speak(l.sentences[+b.dataset.play][0]);S.settings.rate=old;}));
-    $$("[data-loop]",v).forEach(b=>b.addEventListener("click",()=>speak(l.sentences[+b.dataset.loop][0],{loop:true})));}
+    $$("[data-play]",v).forEach(b=>b.addEventListener("click",()=>speak(l.sentences[+b.dataset.play][0],{rateMul:speed})));
+    $$("[data-loop]",v).forEach(b=>b.addEventListener("click",()=>speak(l.sentences[+b.dataset.loop][0],{loop:true,rateMul:speed})));}
   renderSents();
   $$("#speedSeg button",v).forEach(b=>b.addEventListener("click",()=>{speed=+b.dataset.speed;
-    $$("#speedSeg button",v).forEach(x=>x.classList.toggle("active",x===b));toast("速度已设为 "+speed+"×");}));
+    $$("#speedSeg button",v).forEach(x=>x.classList.toggle("active",x===b));toast("速度已设为 "+speed+"×");renderRec();}));
   $("#toggleEn",v).addEventListener("click",e=>{showEn=!showEn;e.target.textContent=showEn?"隐藏英文原文":"显示英文原文";renderSents();});
   $("#toggleCn",v).addEventListener("click",e=>{showCn=!showCn;e.target.textContent=showCn?"隐藏中文翻译":"显示中文翻译";renderSents();});
   $("#playAll",v).addEventListener("click",()=>{let i=0;const playNext=()=>{if(i>=l.sentences.length)return;
     const u=new SpeechSynthesisUtterance(l.sentences[i][0]);u.lang="en-US";u.rate=S.settings.rate*speed;
     u.onend=()=>{i++;setTimeout(playNext,500);};speechSynthesis.speak(u);};
     stopSpeak();playNext();});
-  $("#dictPlay",v).addEventListener("click",()=>speak(l.sentences[+$("#dictIdx",v).value][0]));
-  $("#dictCheck",v).addEventListener("click",()=>{const target=l.sentences[+$("#dictIdx",v).value][0];
-    const norm=s=>s.toLowerCase().replace(/[^a-z ]/g,"").replace(/\s+/g," ").trim();
-    const right=norm($("#dictInput",v).value)===norm(target);recordAnswer("听力",right);
-    if(!right)addWrong("听力","听写："+target,[],0,"正确原文："+target);
-    $("#dictFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"听写完全正确 ✓":"有出入，正确原文是：<b>"+esc(target)+"</b>"}</div>`;});
-  $("#doneListen",v).addEventListener("click",()=>{S.listeningDone[idx]=!S.listeningDone[idx];if(S.listeningDone[idx])S.growth+=6;save();go("listening",idx);});
+  function renderRec(){const i=+$("#recIdx",v).value;
+    $("#recBox",v).innerHTML=`<div class="btn-row">
+      <button class="btn ghost small" data-act="rec">● 开始录音</button>
+      <button class="btn ghost small" data-act="playrec">▶ 回放我的录音</button>
+      <button class="btn ghost small" id="origBtn">▶ 原音对比（当前句）</button></div>
+      <p class="sub">原音按当前选定速度 ${speed}× 播放第 ${i+1} 句。录音只保存在本次页面，不上传、无评分。</p>`;
+    $("#origBtn",v).addEventListener("click",()=>speak(l.sentences[+$("#recIdx",v).value][0],{rateMul:speed}));}
+  renderRec();
+  $("#recIdx",v).addEventListener("change",renderRec);
+  $("#dictPlay",v).addEventListener("click",()=>speak(l.sentences[+$("#dictIdx",v).value][0],{rateMul:speed}));
+  let dictScoredFor=-1;
+  $("#dictIdx",v).addEventListener("change",()=>{dictScoredFor=-1;$("#dictInput",v).disabled=false;$("#dictCheck",v).disabled=false;$("#dictFb",v).innerHTML="";});
+  $("#dictCheck",v).addEventListener("click",()=>{const di=+$("#dictIdx",v).value,target=l.sentences[di][0];
+    if(dictScoredFor===di)return;dictScoredFor=di;
+    $("#dictCheck",v).disabled=true;$("#dictInput",v).disabled=true;
+    const norm=x=>BloomLogic.normText(x);
+    const val=$("#dictInput",v).value;
+    const right=norm(val)===norm(target);recordAnswer("听力",right,"dict|"+idx+"|"+di+"|"+Date.now());
+    if(!right)addWrong("听力","听写一句英文（点重练可重播）",[],0,"正确原文："+target+"（"+l.sentences[di][1]+"）",
+      {source:"听力听写",type:"dictation",listenText:target,userAnswer:val,answerText:target});
+    $("#dictFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"听写完全正确 ✓":"有出入，正确原文是：<b>"+esc(target)+"</b>"}<br><span class="sub">换一句可继续听写；订正请在错题本重练。</span></div>`;});
+  $("#doneListen",v).addEventListener("click",()=>{
+    if(!S.listeningDone[idx]){S.listeningDone[idx]=true;awardOnce("listening|"+idx,6);completeTask("listening");save();}
+    go("listening",idx);});
 }
 // ---------- 阅读 ----------
 VIEWS.reading=function(v,arg){
@@ -473,19 +731,27 @@ function readingDetail(v,idx){const r=READING[idx];if(!r)return go("reading");
   <div id="wordInfo"><p class="sub">点任意单词查看释义。</p></div></div>
   <h2>理解题（原创模拟题）</h2><div class="card" id="rQuiz"></div>`;
     $("#toggleCn",v).addEventListener("click",()=>{showCn=!showCn;render();});
-    $$("[data-word]",v).forEach(s=>s.addEventListener("click",()=>{const wd=s.dataset.word.toLowerCase();if(!wd)return;
+    $$("[data-word]",v).forEach(el=>el.addEventListener("click",()=>{const wd=el.dataset.word.toLowerCase();if(!wd)return;
+      $$("[data-word]",v).forEach(x=>x.classList.toggle("selected",x===el));
       const found=WORDS.find(w=>w.w===wd);
-      $("#wordInfo",v).innerHTML=`<div class="feedback"><b>${esc(wd)}</b> ${found?esc(found.ipa)+" "+esc(found.pos)+" "+esc(found.cn):"（本站词库未收录，先听发音跟读）"}
+      const gloss=(READING_GLOSS[idx]||{})[wd]||glossLookup(wd);
+      $("#wordInfo",v).innerHTML=`<div class="feedback"><b>${esc(wd)}</b> ${found?esc(found.ipa):""}
+      ${gloss?esc(gloss.pos)+" <b>"+esc(gloss.cn)+"</b>"+(gloss.base&&gloss.base.toLowerCase()!==wd?"（原形 "+esc(gloss.base)+"）":"")
+        :(wd==="anna"?"人名 Anna（安娜）":"（待补词义，先听发音跟读）")}
       <button class="speak-btn" data-act="speak" data-text="${esc(wd)}">▶ 发音</button>
       <button class="speak-btn" id="collectWord">☆ 收藏生词</button></div>`;
       speak(wd);
       $("#collectWord",v).addEventListener("click",()=>{if(found){const st=S.words[wd]=S.words[wd]||{stage:0};st.fav=true;}
-        else if(!S.customWords.includes(wd))S.customWords.push(wd);save();toast("已收藏生词 "+wd);});}));
-    let qi=0;function renderQ(){if(qi>=r.quiz.length){$("#rQuiz",v).innerHTML='<p class="sub">理解题完成 ✿</p>';return;}
+        else if(!S.customWords.includes(wd))S.customWords.push(wd);save();toast("已收藏生词 "+wd+"，在单词页生词本可重开");});}));
+    let qi=0;function renderQ(){if(qi>=r.quiz.length){completeTask("reading");awardOnce("reading|"+idx,5);
+      $("#rQuiz",v).innerHTML='<p class="sub">理解题完成 ✿ 今日阅读任务已同步</p>';return;}
       const [q,opts,ans,why]=r.quiz[qi];
       $("#rQuiz",v).innerHTML=`<p><b>${esc(q)}</b></p>${opts.map((o,i)=>`<button class="opt" data-i="${i}">${esc(o)}</button>`).join("")}<div id="rFb"></div>`;
-      $$("#rQuiz .opt",v).forEach(b=>b.addEventListener("click",()=>{const i=+b.dataset.i,right=i===ans;
-        recordAnswer("阅读",right);if(!right)addWrong("阅读",q,opts,ans,why);
+      let rScored=false;
+      $$("#rQuiz .opt",v).forEach(b=>b.addEventListener("click",()=>{if(rScored)return;rScored=true;
+        const i=+b.dataset.i,right=i===ans;
+        recordAnswer("阅读",right,"reading|"+idx+"|"+qi+"|"+Date.now());
+        if(!right)addWrong("阅读",q,opts,ans,why,{source:"阅读理解",type:"choice",userAnswer:opts[i]});
         $$("#rQuiz .opt",v).forEach((o,j)=>{o.disabled=true;if(j===ans)o.classList.add("right");else if(j===i)o.classList.add("wrong");});
         $("#rFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"答对了 ✓":"答错了"} ${esc(why)}</div><button class="btn" id="rNext">下一题</button>`;
         $("#rNext",v).addEventListener("click",()=>{qi++;renderQ();});}));}
@@ -501,7 +767,14 @@ VIEWS.speaking=function(v,arg){
       <button class="speak-btn" data-act="speak" data-text="${esc(en)}">▶ 原音</button>
       <button class="speak-btn" data-act="speak" data-text="${esc(en)}" data-slow="1">🐢 慢速</button>
       <br><span class="sub">${esc(cn)}</span></div>`).join("")}
-    <div class="card"><b>录音跟读</b>${recHTML(s.lines[0][0])}</div>`;return;}
+    <div class="card"><b>录音跟读</b>
+      <label class="f">选择要跟读的句子</label><select id="spRecIdx">${s.lines.map((_,i)=>`<option value="${i}">第 ${i+1} 句</option>`).join("")}</select>
+      <div class="btn-row"><button class="btn ghost small" data-act="rec">● 开始录音</button>
+      <button class="btn ghost small" data-act="playrec">▶ 回放我的录音</button>
+      <button class="btn ghost small" id="spOrig">▶ 原音对比（当前句）</button></div>
+      <p class="sub">录音只保存在本次页面，不上传。没有发音评分，请自己对比原音。</p></div>`;
+    $("#spOrig",v).addEventListener("click",()=>speak(s.lines[+$("#spRecIdx",v).value][0]));
+    return;}
   v.innerHTML=`<h1>口语训练</h1><p class="sub">真实生活场景，逐句跟读 + 录音回放。无发音评分，自己对比原音。</p>
   <div class="grid">${SPEAKING.map((s,i)=>`<button class="tile" data-scene="${i}"><span class="t-ico">❀</span>${esc(s.scene)}<small>${s.lines.length} 句对话</small></button>`).join("")}</div>
   <div class="card"><b>更多场景</b><p class="sub">机场旅行、酒店入住、健身房、工作面试、日常聊天将在后续版本加入。</p></div>`;
@@ -526,26 +799,38 @@ VIEWS.writing=function(v){
     <p class="sub">${esc(e.note)}</p></div>`).join("")}
   <div class="card"><b>看图写句子 / 四级作文</b><p class="sub">四级作文题目与范文在四级专区；看图写句将在后续版本加入。</p>
   <button class="btn ghost small" data-act="go" data-view="cet4">去四级专区</button></div>`;
-  $("#saveDiary",v).addEventListener("click",()=>{S.diary[d]=$("#diary",v).value;S.growth+=3;save();toast("日记已保存 ✿");});
+  $("#saveDiary",v).addEventListener("click",()=>{S.diary[d]=$("#diary",v).value;
+    if($("#diary",v).value.trim()){awardOnce("diary|"+d,3);completeTask("writing");}
+    save();toast("日记已保存 ✿");});
   $("#speakDiary",v).addEventListener("click",()=>{const t=$("#diary",v).value.trim();t?speak(t):toast("先写一句日记吧");});
   $$("[data-wp]",v).forEach(b=>b.addEventListener("click",()=>{const i=+b.dataset.wp,p=WRITING_PROMPTS[i];
-    const val=$("#wp"+i,v).value.toLowerCase(),right=val.includes(p.key);recordAnswer("写作",right);
-    $("#wpFb"+i,v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"用上了目标表达 ✓":"还没用上「"+esc(p.key)+"」，再试试。"} 参考句：${esc(p.sample)}</div>`;}));
+    const res=BloomLogic.keywordCheck([[p.key]],$("#wp"+i,v).value);
+    $("#wpFb"+i,v).innerHTML=`<div class="feedback ${res.ok?"":"bad"}"><b>关键词提示</b>：${res.ok?"用上了目标表达「"+esc(p.key)+"」✓":"还没用上「"+esc(p.key)+"」，再试试。"}
+    <br>参考句：${esc(p.sample)}<br><span class="sub">对照参考句自评，不自动计入准确率。</span>
+    <div class="btn-row"><button class="btn ghost small" data-self="ok">我写对了</button><button class="btn ghost small" data-self="again">还需练习</button></div></div>`;
+    $$("#wpFb"+i+" [data-self]",v).forEach(sb=>sb.addEventListener("click",()=>{
+      if(sb.dataset.self==="ok")completeTask("writing");
+      toast(sb.dataset.self==="ok"?"好，继续保持 ✿":"没关系，照参考句再写一遍");}));}));
 };
 VIEWS.translate=function(v){
   let idx=0;
   function render(){const t=TRANSLATE[idx%TRANSLATE.length];
-    v.innerHTML=`<h1>翻译练习</h1><p class="sub">把中文译成英文。判分按关键词匹配，最后看参考答案对照。四级汉译英专项在四级专区。</p>
+    v.innerHTML=`<h1>翻译练习</h1><p class="sub">把中文译成英文。系统只给<b>关键词提示</b>（接受同义表达），请对照参考译文自评，不自动计入准确率或错题本。四级汉译英专项在四级专区。</p>
     <div class="card"><p style="font-size:1.15rem"><b>${esc(t.cn)}</b></p>
     <input type="text" id="trInput" placeholder="输入你的英文翻译" autocapitalize="none">
-    <div class="btn-row"><button class="btn" id="trCheck">检查</button>
+    <div class="btn-row"><button class="btn" id="trCheck">看关键词提示</button>
     <button class="btn ghost" id="trNext">换一句</button></div><div id="trFb"></div></div>`;
     $("#trNext",v).addEventListener("click",()=>{idx++;render();});
-    $("#trCheck",v).addEventListener("click",()=>{const val=$("#trInput",v).value.toLowerCase();
-      const hit=t.keys.filter(k=>val.includes(k));const right=hit.length===t.keys.length;
-      recordAnswer("翻译",right);if(!right)addWrong("翻译",t.cn,[],0,"参考答案："+t.en);
-      $("#trFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">关键词命中 ${hit.length}/${t.keys.length}。
-      参考答案：<b>${esc(t.en)}</b><button class="speak-btn" data-act="speak" data-text="${esc(t.en)}">▶ 听</button></div>`;});}
+    $("#trCheck",v).addEventListener("click",()=>{
+      const res=BloomLogic.keywordCheck(t.groups,$("#trInput",v).value);
+      const miss=t.groups.filter((g,i)=>!res.hits[i]).map(g=>g[0]);
+      $("#trFb",v).innerHTML=`<div class="feedback ${res.ok?"":"bad"}"><b>关键词提示</b>：要点命中 ${res.hit}/${res.total}${miss.length?"，可能缺少："+esc(miss.join("、")):"，要点齐全 ✓"}
+      <br>参考译文：<b>${esc(t.en)}</b><button class="speak-btn" data-act="speak" data-text="${esc(t.en)}">▶ 听</button>
+      <br><span class="sub">同义表达也算对（如 learn/study）。请对照参考译文自评。</span>
+      <div class="btn-row"><button class="btn ghost small" data-self="ok">我译对了</button><button class="btn ghost small" data-self="again">还需练习</button></div></div>`;
+      $$("#trFb [data-self]",v).forEach(sb=>sb.addEventListener("click",()=>{
+        if(sb.dataset.self==="ok")completeTask("writing");
+        toast(sb.dataset.self==="ok"?"好，下一句 ✿":"照参考译文再译一遍");}));});}
   render();
 };
 // ---------- 四级专区 ----------
@@ -579,20 +864,28 @@ VIEWS.cet4=function(v){
     <div class="btn-row"><button class="btn small" id="scoreAdd">录入成绩</button></div>
     <div id="scoreList"></div></div>
   <div class="card"><b>薄弱知识点分析</b><div id="weakBox"></div></div>`;
-  $("#clozeCheck",v).addEventListener("click",()=>{let right=0;
+  let clozeScored=false;
+  $("#clozeCheck",v).addEventListener("click",()=>{if(clozeScored)return;clozeScored=true;$("#clozeCheck",v).disabled=true;
+    let right=0;
     m.cloze.answers.forEach((a,i)=>{if($("#cloze"+i,v).value===a)right++;});
-    recordAnswer("阅读",right===m.cloze.answers.length);
-    if(right<m.cloze.answers.length)addWrong("阅读","选词填空："+m.cloze.passage,[],0,"答案顺序："+m.cloze.answers.join(", "));
+    recordAnswer("阅读",right===m.cloze.answers.length,"cetcloze|"+Date.now());
+    if(right<m.cloze.answers.length)addWrong("阅读","选词填空："+m.cloze.passage,[],0,"答案顺序："+m.cloze.answers.join(", "),
+      {source:"四级原创模拟题",type:"text",userAnswer:m.cloze.answers.map((_,i)=>$("#cloze"+i,v).value).join(", "),answerText:m.cloze.answers.join(", ")});
     $("#clozeFb",v).innerHTML=`<div class="feedback ${right===4?"":"bad"}">答对 ${right}/4。正确答案顺序：${m.cloze.answers.join(" → ")}</div>`;});
   const [q,opts,ans,why]=m.reading.quiz[0];
   $("#cetRead",v).innerHTML=`<p><b>${esc(q)}</b></p>${opts.map((o,i)=>`<button class="opt" data-i="${i}">${esc(o)}</button>`).join("")}<div id="cetReadFb"></div>`;
-  $$("#cetRead .opt",v).forEach(b=>b.addEventListener("click",()=>{const i=+b.dataset.i,right=i===ans;
-    recordAnswer("阅读",right);if(!right)addWrong("阅读",q,opts,ans,why);
+  let cetReadScored=false;
+  $$("#cetRead .opt",v).forEach(b=>b.addEventListener("click",()=>{if(cetReadScored)return;cetReadScored=true;
+    const i=+b.dataset.i,right=i===ans;
+    recordAnswer("阅读",right,"cetread|"+Date.now());
+    if(!right)addWrong("阅读",q,opts,ans,why,{source:"四级原创模拟题",type:"choice",userAnswer:opts[i]});
     $$("#cetRead .opt",v).forEach((o,j)=>{o.disabled=true;if(j===ans)o.classList.add("right");else if(j===i)o.classList.add("wrong");});
     $("#cetReadFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"答对了 ✓":"答错了"} ${esc(why)}</div>`;}));
-  $("#cetTrCheck",v).addEventListener("click",()=>{const val=$("#cetTr",v).value.toLowerCase();
-    const hit=m.translate.keys.filter(k=>val.includes(k));recordAnswer("翻译",hit.length===m.translate.keys.length);
-    $("#cetTrFb",v).innerHTML=`<div class="feedback ${hit.length===3?"":"bad"}">关键词命中 ${hit.length}/3。参考：<b>${esc(m.translate.en)}</b></div>`;});
+  $("#cetTrCheck",v).addEventListener("click",()=>{
+    const res=BloomLogic.keywordCheck(m.translate.groups,$("#cetTr",v).value);
+    const miss=m.translate.groups.filter((g,i)=>!res.hits[i]).map(g=>g[0]);
+    $("#cetTrFb",v).innerHTML=`<div class="feedback ${res.ok?"":"bad"}"><b>关键词提示</b>：要点命中 ${res.hit}/${res.total}${miss.length?"，可能缺少："+esc(miss.join("、")):"，要点齐全 ✓"}
+    <br>参考译文：<b>${esc(m.translate.en)}</b><br><span class="sub">对照参考译文自评，不自动计入准确率或错题本。</span></div>`;});
   $("#showSample",v).addEventListener("click",()=>{$("#sampleBox",v).innerHTML=`<div class="ex">${esc(m.essay.sample)}</div>`;});
   $("#liuPct",v).addEventListener("input",e=>$("#liuPctVal",v).textContent=e.target.value);
   $("#liuSave",v).addEventListener("click",()=>{S.liuCourse={text:$("#liuText",v).value.trim(),pct:+$("#liuPct",v).value};save();toast("课程进度已保存");});
@@ -628,7 +921,7 @@ VIEWS.plan=function(v){
     :'<p class="sub">昨天没有未完成的任务，或昨天还没有计划记录。</p>'}</div>`;
   $$("#planModes button",v).forEach(b=>b.addEventListener("click",()=>{S.settings.planMode=b.dataset.mode;save();go("plan");}));
   $$("[data-task]",v).forEach(b=>b.addEventListener("click",()=>{S.tasks[d].done[b.dataset.task]=!S.tasks[d].done[b.dataset.task];
-    if(S.tasks[d].done[b.dataset.task]){S.growth+=5;S.checkins[d]=true;}save();go("plan");}));
+    if(S.tasks[d].done[b.dataset.task]){awardOnce("task|"+d+"|"+b.dataset.task,5);S.checkins[d]=true;}save();go("plan");}));
   $("#pauseBtn",v).addEventListener("click",()=>{if(!S.tasks[d])todayTasks();S.tasks[d].paused=!S.tasks[d].paused;save();
     toast(S.tasks[d].paused?"已暂停，休息一下也没关系":"继续学习，加油 ✿");go("plan");});
 };
@@ -637,29 +930,158 @@ VIEWS.wrong=function(v){
   const cats=["全部","单词","音标","语法","听力","阅读","写作","翻译"];
   let filter="全部";
   function render(){const list=S.wrong.filter(w=>filter==="全部"||w.cat===filter);
-    v.innerHTML=`<h1>智能错题本</h1><p class="sub">所有答错的题自动收录。重练答对或标记掌握后可移出。</p>
+    v.innerHTML=`<h1>智能错题本</h1><p class="sub">答错自动收录，按题去重并记错次。点「重练」先自己作答，答案与解析作答后才显示。</p>
     <div class="seg" id="wrongCats">${cats.map(c=>`<button data-cat="${c}" class="${filter===c?"active":""}">${c}</button>`).join("")}</div>
     ${list.length?list.map(w=>`<div class="card"><span class="chip">${esc(w.cat)}</span><span class="chip green">错 ${w.count} 次</span>
-      <span class="sub">${esc(w.at)}</span><p><b>${esc(w.q)}</b></p>
-      ${w.options&&w.options.length?`<p class="sub">选项：${w.options.map(esc).join(" / ")}<br>正确答案：<b>${esc(w.options[w.ans]||"")}</b></p>`:""}
-      <p class="sub">解析：${esc(w.why)}</p>
+      <span class="chip">${esc(w.source||w.cat)}</span><span class="sub">${esc(w.at)}</span>
+      <p><b>${esc(w.q)}</b></p>
       <div class="btn-row"><button class="btn ghost small" data-fav="${w.id}">${w.fav?"★ 已收藏":"☆ 收藏"}</button>
       <button class="btn ghost small" data-retry="${w.id}">重练</button>
       <button class="btn green small" data-master="${w.id}">已掌握，移出</button></div>
       <div id="retry-${w.id}"></div></div>`).join(""):'<div class="card empty">✿ 这个分类暂时没有错题，继续保持。</div>'}`;
     $$("#wrongCats button",v).forEach(b=>b.addEventListener("click",()=>{filter=b.dataset.cat;render();}));
     $$("[data-fav]",v).forEach(b=>b.addEventListener("click",()=>{const w=S.wrong.find(x=>String(x.id)===b.dataset.fav);w.fav=!w.fav;save();render();}));
-    $$("[data-master]",v).forEach(b=>b.addEventListener("click",()=>{S.wrong=S.wrong.filter(x=>String(x.id)!==b.dataset.master);S.growth+=4;save();toast("已移出错题本，花园成长 +4 🌱");render();}));
-    $$("[data-retry]",v).forEach(b=>b.addEventListener("click",()=>{const w=S.wrong.find(x=>String(x.id)===b.dataset.retry);
-      const box=document.getElementById("retry-"+w.id);
-      if(!w.options||w.options.length<2){box.innerHTML=`<div class="feedback">这道题没有选项可重练，请看解析复习：${esc(w.why)}</div>`;return;}
-      box.innerHTML=`<p><b>重练：</b>${esc(w.q)}</p>${w.options.map((o,i)=>`<button class="opt" data-i="${i}">${esc(o)}</button>`).join("")}<div class="retryFb"></div>`;
-      $$(".opt",box).forEach(o=>o.addEventListener("click",()=>{const i=+o.dataset.i,right=i===w.ans;
-        recordAnswer(w.cat,right);
+    $$("[data-master]",v).forEach(b=>b.addEventListener("click",()=>{S.wrong=S.wrong.filter(x=>String(x.id)!==b.dataset.master);awardOnce("wrongmaster|"+b.dataset.master,4);save();toast("已移出错题本 🌱");render();}));
+    $$("[data-retry]",v).forEach(b=>b.addEventListener("click",()=>renderRetry(S.wrong.find(x=>String(x.id)===b.dataset.retry))));}
+  function renderRetry(w){
+    const box=document.getElementById("retry-"+w.id);if(!box)return;
+    let scored=false;
+    const listenBtn=w.listenText?`<button class="btn small" id="retryPlay">▶ 重播听力</button>`:"";
+    const type=w.type||(w.options&&w.options.length>=2?"choice":"text");
+    if(type==="choice"||type==="listen-choice"){
+      box.innerHTML=`<p><b>重练：</b>${esc(w.q)}</p>${listenBtn}
+      ${(w.options||[]).map((o,i)=>`<button class="opt" data-i="${i}">${esc(o)}</button>`).join("")}<div class="retryFb"></div>`;
+      const pb=$("#retryPlay",box);if(pb)pb.addEventListener("click",()=>speak(w.listenText));
+      $$(".opt",box).forEach(o=>o.addEventListener("click",()=>{
+        if(scored)return;scored=true;
+        const i=+o.dataset.i,right=i===w.ans;
+        recordAnswer(w.cat,right,"wrongretry|"+w.id+"|"+Date.now());
         $$(".opt",box).forEach((x,j)=>{x.disabled=true;if(j===w.ans)x.classList.add("right");else if(j===i)x.classList.add("wrong");});
-        $(".retryFb",box).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"答对了，可以点「已掌握」移出 ✓":"还是错了："+esc(w.why)}</div>`;}));}));}
+        if(!right){w.count++;w.at=todayStr();w.userAnswer=w.options[i];save();}
+        $(".retryFb",box).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"答对了，可以点「已掌握」移出 ✓":"还是错了。"}
+        <br>正确答案：<b>${esc((w.options||[])[w.ans]||"")}</b>${w.userAnswer?`<br>你上次的答案：${esc(w.userAnswer)}`:""}
+        <br>解析：${esc(w.why)}</div>`;}));
+    }else{
+      // 拼写/填空/听写：保留原题型，重新输入；听写可重播且不提前显示原文
+      box.innerHTML=`<p><b>重练：</b>${esc(w.q)}</p>${listenBtn}
+      <label class="f">${type==="dictation"?"写下你听到的英文":"输入英文"}</label>
+      <input type="text" class="retryInput" autocomplete="off" autocapitalize="none" placeholder="在这里重新作答">
+      <div class="btn-row"><button class="btn small retryCheck">检查</button></div><div class="retryFb"></div>`;
+      const pb=$("#retryPlay",box);if(pb)pb.addEventListener("click",()=>speak(w.listenText));
+      $(".retryCheck",box).addEventListener("click",()=>{
+        if(scored)return;scored=true;
+        const val=$(".retryInput",box).value.trim();
+        const target=w.answerText||"";
+        const right=target&&BloomLogic.normText(val)===BloomLogic.normText(target);
+        $(".retryCheck",box).disabled=true;$(".retryInput",box).disabled=true;
+        recordAnswer(w.cat,!!right,"wrongretry|"+w.id+"|"+Date.now());
+        if(!right){w.count++;w.at=todayStr();save();}
+        $(".retryFb",box).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"答对了，可以点「已掌握」移出 ✓":"还是不对。"}
+        ${target?`<br>正确答案：<b>${esc(target)}</b>`:""}${w.userAnswer?`<br>你上次的答案：${esc(w.userAnswer)}`:""}
+        <br>解析：${esc(w.why)}</div>`;});
+    }
+  }
   render();
 };
+// ---------- 7 天日课 ----------
+VIEWS.days=function(v,arg){
+  if(arg!==undefined&&arg!==null&&arg!=="")return dayDetail(v,+arg);
+  const today=todayDayLesson();
+  v.innerHTML=`<h1>7 天日课</h1><p class="sub">每天一段：发音、词汇、语法、听力、阅读、听写、理解题，含旧词复习。没学完的可以补学。</p>
+  ${DAYS.map(d=>{const p=S.dayProgress[d.day]||{};
+    const doneN=["phon","words","grammar","listening","reading","dictation","quiz"].filter(k=>p[k]).length;
+    const isToday=d.day===today.day,complete=doneN===7;
+    return `<div class="card"><span class="chip ${complete?"green":""}">${complete?"✓ 已完成":isToday?"今天":"第 "+d.day+" 天"}</span>
+    <h3 style="margin:.4em 0">第 ${d.day} 天 · ${esc(d.title)}</h3>
+    <p class="sub">发音 ${d.letters.join("/")} · 单词 ${d.words.slice(0,3).join("、")}… · 语法「${esc(GRAMMAR[d.grammar].title)}」</p>
+    <div class="progress" style="margin:8px 0"><i style="width:${doneN/7*100}%"></i></div>
+    <button class="btn ${isToday?"":"ghost"} small" data-day="${d.day}">${complete?"复习这一课":doneN?"继续 / 补学":"开始这一课"}（${doneN}/7）</button></div>`;}).join("")}
+  <div class="card"><b>后续内容</b><p class="sub">第 8 天起的日课、语法二/三阶段剩余课程、更多口语场景：<b>待更新</b>。</p></div>`;
+  $$("[data-day]",v).forEach(b=>b.addEventListener("click",()=>go("days",b.dataset.day)));
+};
+function dayDetail(v,dayNum){
+  const d=DAYS.find(x=>x.day===dayNum);if(!d)return go("days");
+  const prog=S.dayProgress[d.day]=S.dayProgress[d.day]||{};
+  const sections=[["phon","发音"],["words","词汇"],["grammar","语法"],["listening","听力"],["reading","阅读"],["dictation","听写"],["quiz","理解题"]];
+  function mark(key){
+    if(!prog[key]){prog[key]=true;awardOnce("day|"+d.day+"|"+key,3);save();}
+    if(dayComplete(d.day))awardOnce("daycomplete|"+d.day,10);
+    dayDetail(v,dayNum);
+  }
+  const doneN=sections.filter(([k])=>prog[k]).length;
+  const nextDay=DAYS.find(x=>x.day===d.day+1);
+  v.innerHTML=`<button class="btn ghost small" data-act="go" data-view="days">← 全部日课</button>
+  <h1>第 ${d.day} 天 · ${esc(d.title)}</h1>
+  <div class="progress" style="margin:10px 0"><i style="width:${doneN/7*100}%"></i></div>
+  <p class="sub">完成 ${doneN}/7${dayComplete(d.day)?" · 本课已完成 ✿":""}</p>
+  <div class="card"><b>1. 发音：字母 ${d.letters.join(" / ")}</b>
+    <p class="sub">${d.letters.map(L=>{const l=LETTERS.find(x=>x.L===L);return `${L} 常见音 /${esc(l.sound)}/（${esc(l.word)}）`;}).join(" · ")}</p>
+    <div class="btn-row">${d.letters.map(L=>`<button class="btn ghost small" data-day-letter="${L}">▶ ${L}</button>`).join("")}
+    <button class="btn ghost small" data-act="go" data-view="phonetics" data-arg="letter:${d.letters[0]}">去音标页跟读</button>
+    <button class="btn small" data-mark="phon">${prog.phon?"✓ 发音完成":"标记发音完成"}</button></div></div>
+  <div class="card"><b>2. 词汇：今日 ${d.words.length} 词</b>
+    <div>${d.words.map(w=>{const wd=WORDS.find(x=>x.w===w);return wd?`<button class="chip chip-btn" data-day-word="${esc(w)}">▶ ${esc(w)} ${esc(wd.cn)}</button>`:"";}).join("")}</div>
+    ${d.review.length?`<p class="sub">旧词复习：${d.review.map(w=>`<button class="chip green chip-btn" data-day-word="${esc(w)}">▶ ${esc(w)}</button>`).join("")}</p>`:""}
+    <div class="btn-row"><button class="btn ghost small" data-act="go" data-view="words">去背单词（今日配额）</button>
+    <button class="btn small" data-mark="words">${prog.words?"✓ 词汇完成":"标记词汇完成"}</button></div></div>
+  <div class="card"><b>3. 语法：${esc(GRAMMAR[d.grammar].title)}</b>
+    <div class="btn-row"><button class="btn ghost small" data-act="go" data-view="grammar" data-arg="${d.grammar}">打开这一课</button>
+    <button class="btn small" data-mark="grammar">${prog.grammar||S.lessonsDone[d.grammar]?"✓ 语法完成":"标记语法完成"}</button></div></div>
+  <div class="card"><b>4. 听力：${esc(LISTENING[d.listening].title)}</b>
+    <div class="btn-row"><button class="btn ghost small" data-act="go" data-view="listening" data-arg="${d.listening}">打开听力</button>
+    <button class="btn small" data-mark="listening">${prog.listening||S.listeningDone[d.listening]?"✓ 听力完成":"标记听力完成"}</button></div></div>
+  <div class="card"><b>5. 阅读：${esc(READING[d.reading].title)}</b>
+    <div class="btn-row"><button class="btn ghost small" data-act="go" data-view="reading" data-arg="${d.reading}">打开阅读（可点词查义）</button>
+    <button class="btn small" data-mark="reading">${prog.reading?"✓ 阅读完成":"标记阅读完成"}</button></div></div>
+  <div class="card"><b>6. 听写</b><p class="sub">播放句子，把听到的英文写下来。</p>
+    <button class="btn small" id="dayDictPlay">▶ 播放听写句</button>
+    <label class="f">你的听写</label><input type="text" id="dayDictInput" autocomplete="off" autocapitalize="none" ${prog.dictation?"disabled":""}>
+    <div class="btn-row"><button class="btn" id="dayDictCheck" ${prog.dictation?"disabled":""}>检查听写</button></div>
+    <div id="dayDictFb">${prog.dictation?`<div class="feedback">听写已完成 ✓ 原句：<b>${esc(d.dictation)}</b></div>`:""}</div></div>
+  <div class="card"><b>7. 理解题（原创模拟题）</b><p><b>${esc(d.quiz[0])}</b></p>
+    <div id="dayQuiz">${d.quiz[1].map((o,i)=>`<button class="opt" data-i="${i}" ${prog.quiz?"disabled":""}>${esc(o)}</button>`).join("")}</div>
+    <div id="dayQuizFb">${prog.quiz?`<div class="feedback">理解题已完成 ✓ ${esc(d.quiz[3])}</div>`:""}</div></div>
+  ${dayComplete(d.day)?`<div class="card" style="text-align:center"><b>第 ${d.day} 天完成 ✿</b>
+    ${nextDay?`<p class="sub">下一课：第 ${nextDay.day} 天 · ${esc(nextDay.title)}</p>
+    <button class="btn" data-act="go" data-view="days" data-arg="${nextDay.day}">看下一课</button>`
+    :'<p class="sub">7 天日课全部完成！后续日课待更新，先按每日计划复习。</p>'}</div>`:""}`;
+  // 已在模块里完成的语法/听力自动同步到日课
+  let synced=false;
+  if(S.lessonsDone[d.grammar]&&!prog.grammar){prog.grammar=true;synced=true;}
+  if(S.listeningDone[d.listening]&&!prog.listening){prog.listening=true;synced=true;}
+  if(synced){save();dayDetail(v,dayNum);return;}
+  $$("[data-mark]",v).forEach(b=>b.addEventListener("click",()=>{
+    const key=b.dataset.mark;
+    if(key==="grammar")completeTask("grammar");
+    if(key==="listening")completeTask("listening");
+    if(key==="reading")completeTask("reading");
+    if(key==="words")completeTask("words");
+    if(key==="phon")completeTask("phon");
+    mark(key);}));
+  $$("[data-day-letter]",v).forEach(b=>b.addEventListener("click",()=>{
+    const l=LETTERS.find(x=>x.L===b.dataset.dayLetter);
+    if(phonAudioSrc(l.kk))playPhon(l.kk);else speak(l.word,{slow:true});}));
+  $$("[data-day-word]",v).forEach(b=>b.addEventListener("click",()=>speak(b.dataset.dayWord,{slow:true})));
+  $("#dayDictPlay",v).addEventListener("click",()=>speak(d.dictation,{slow:true}));
+  const dc=$("#dayDictCheck",v);
+  if(dc&&!prog.dictation)dc.addEventListener("click",()=>{
+    const val=$("#dayDictInput",v).value;
+    const right=BloomLogic.normText(val)===BloomLogic.normText(d.dictation);
+    recordAnswer("听力",right,"daydict|"+d.day+"|"+Date.now());
+    if(!right)addWrong("听力","听写一句英文（点重练可重播）",[],0,"正确原文："+d.dictation,
+      {source:"日课听写",type:"dictation",listenText:d.dictation,userAnswer:val,answerText:d.dictation});
+    $("#dayDictFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"听写正确 ✓":"有出入，原句是：<b>"+esc(d.dictation)+"</b>"}</div>`;
+    mark("dictation");});
+  let qScored=!!prog.quiz;
+  $$("#dayQuiz .opt",v).forEach(b=>b.addEventListener("click",()=>{
+    if(qScored)return;qScored=true;
+    const i=+b.dataset.i,right=i===d.quiz[2];
+    recordAnswer("阅读",right,"dayquiz|"+d.day+"|"+Date.now());
+    $$("#dayQuiz .opt",v).forEach((o,j)=>{o.disabled=true;if(j===d.quiz[2])o.classList.add("right");else if(j===i)o.classList.add("wrong");});
+    if(!right)addWrong("阅读",d.quiz[0],d.quiz[1],d.quiz[2],d.quiz[3],{source:"日课理解题",type:"choice",userAnswer:d.quiz[1][i]});
+    $("#dayQuizFb",v).innerHTML=`<div class="feedback ${right?"":"bad"}">${right?"答对了 ✓":"答错了"} ${esc(d.quiz[3])}</div>`;
+    mark("quiz");}));
+}
 // ---------- 统计与花园 ----------
 function gardenSVG(growth){
   const stage=growth>=120?4:growth>=70?3:growth>=35?2:growth>=12?1:0;
@@ -731,7 +1153,7 @@ VIEWS.me=function(v){
     <button class="tile" data-act="go" data-view="${view}"><span class="t-ico">${ico}</span>${name}</button>`).join("")}
   </div>`;
   $("#checkinBtn2",v).addEventListener("click",()=>{if(S.checkins[todayStr()]){toast("今天已经打过卡啦");return;}
-    S.checkins[todayStr()]=true;S.growth+=3;save();go("me");});
+    S.checkins[todayStr()]=true;awardOnce("checkin|"+todayStr(),3);save();go("me");});
 };
 VIEWS.settings=function(v){
   const s=S.settings;
@@ -779,7 +1201,7 @@ VIEWS.settings=function(v){
   $("#importFile",v).addEventListener("change",e=>{const f=e.target.files[0];if(!f)return;
     f.text().then(txt=>{try{const data=JSON.parse(txt);
       if(!data||typeof data!=="object"||!("settings" in data))throw new Error("bad");
-      S=Object.assign(DEFAULT_STATE(),data);S.settings=Object.assign(DEFAULT_STATE().settings,S.settings);
+      S=normalizeState(data);
       save();applyTheme();toast("导入成功，学习记录已恢复");go("home");
     }catch(err){toast("导入失败：文件格式不正确");}});});
   $("#resetBtn",v).addEventListener("click",()=>{

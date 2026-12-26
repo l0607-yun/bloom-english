@@ -3,6 +3,7 @@
 const WORDS=[
 {w:"apple",ipa:"/ˈæp.əl/",pos:"n.",cn:"苹果",col:"an apple a day 每天一个苹果",ex:"I eat an apple every morning.",excn:"我每天早上吃一个苹果。",cet:"An apple a day keeps the doctor away.",conf:"apply 申请（拼写相近）",root:""},
 {w:"book",ipa:"/bʊk/",pos:"n./v.",cn:"书；预订",col:"read a book 读书；book a ticket 订票",ex:"This book is easy to read.",excn:"这本书很容易读。",cet:"Students should book the library seat in advance.",conf:"look 看",root:""},
+{w:"cat",ipa:"/kæt/",pos:"n.",cn:"猫",col:"a black cat 一只黑猫",ex:"I have a cat.",excn:"我有一只猫。",cet:"Curiosity killed the cat.",conf:"cut 切；帽子 cap",root:""},
 {w:"water",ipa:"/ˈwɔː.t̬ɚ/",pos:"n.",cn:"水",col:"drink water 喝水",ex:"Please drink some water.",excn:"请喝点水。",cet:"Clean water is important for health.",conf:"waiter 服务员",root:""},
 {w:"happy",ipa:"/ˈhæp.i/",pos:"adj.",cn:"开心的",col:"feel happy 感到开心",ex:"She looks happy today.",excn:"她今天看起来很开心。",cet:"Happiness does not depend on money alone.",conf:"happen 发生",root:"hap- 运气；-y 形容词后缀"},
 {w:"learn",ipa:"/lɝːn/",pos:"v.",cn:"学习",col:"learn English 学英语；learn from 从……学习",ex:"We learn new words every day.",excn:"我们每天学新单词。",cet:"Learning a language takes time and patience.",conf:"teach 教（方向相反）",root:""},
@@ -79,7 +80,7 @@ const WORDS=[
 // KK 音标与美式 IPA 对照。group: 长元音/短元音/双元音/儿化元音/辅音
 // 字段: kk, ipa, group, tip技巧, mouth嘴型, tongue舌位, mistake常见错误, words代表词, ex例句
 const PHONEMES=[
-{kk:"i",ipa:"iː",g:"长元音",tip:"像中文“衣”但嘴角更向两边拉，声音拉长。",mouth:"嘴角向两边展开，像微笑，嘴唇扁平。",tongue:"舌尖抵下齿，舌面抬高靠前。",mistake:"不要读成短促的“衣”，要拉长并保持微笑口型。",words:["see","eat","teacher","she"],ex:"I see a green tree."},
+{kk:"i",ipa:"iː",g:"长元音",tip:"像中文“衣”但嘴角更向两边拉，声音拉长。",mouth:"嘴角向两边展开，像微笑，嘴唇扁平。",tongue:"舌尖抵下齿，舌面抬高靠前。",mistake:"不要读成短促的“衣”，要拉长并保持微笑口型。",words:["see","eat","tree","she"],ex:"I see a green tree."},
 {kk:"ɪ",ipa:"ɪ",g:"短元音",tip:"短促放松的“衣”，一带而过，不要拉长。",mouth:"嘴唇微微张开，比 /i/ 放松。",tongue:"舌位比 /i/ 略低、略后。",mistake:"最常见错误是读成长音 /i/，ship 会变成 sheep。",words:["sit","big","fish","listen"],ex:"Sit and listen to me."},
 {kk:"e",ipa:"eɪ",g:"双元音",tip:"KK 写 e，美式 IPA 写 eɪ：从“诶”滑向“衣”。",mouth:"先半张嘴，再慢慢收小。",tongue:"舌头由中位向前上方滑动。",mistake:"不要只读单个“诶”，要有滑动的尾音。",words:["day","name","cake","great"],ex:"Today is a great day."},
 {kk:"ɛ",ipa:"e",g:"短元音",tip:"KK 写 ɛ，IPA 常写 e：像“诶”但更短更开。",mouth:"嘴巴张得比 /eɪ/ 大，嘴角放松。",tongue:"舌面中部抬起，舌尖抵下齿。",mistake:"不要读成 /æ/ 那么大，也不要滑成双元音。",words:["bed","ten","head","friend"],ex:"Ten friends are here."},
@@ -90,7 +91,7 @@ const PHONEMES=[
 {kk:"ʊ",ipa:"ʊ",g:"短元音",tip:"短促的“乌”，嘴唇放松不收紧。",mouth:"嘴唇微圆、放松。",tongue:"舌位靠后但不高。",mistake:"不要读成长音 /u/，full 不是 fool。",words:["book","good","look","put"],ex:"Look at this good book."},
 {kk:"u",ipa:"uː",g:"长元音",tip:"嘴唇收紧成小圆，拉长发“乌”。",mouth:"嘴唇收紧前突成小圆孔。",tongue:"舌头靠后高高抬起。",mistake:"嘴唇不够圆会像中文“于”。",words:["food","school","blue","you"],ex:"I love blue food? No, blue shoes."},
 {kk:"ʌ",ipa:"ʌ",g:"短元音",tip:"短促有力的“啊”，在重读音节里出现。",mouth:"嘴巴半张，放松。",tongue:"舌面中部微微抬起。",mistake:"不要读成 /æ/，嘴不用张那么大。",words:["cup","love","study","mother"],ex:"I love my mother."},
-{kk:"ə",ipa:"ə",g:"短元音",tip:"弱读专用：轻轻一带而过的“额”，最常见的音。",mouth:"嘴唇完全放松，微微张开。",tongue:"舌头自然平放。",mistake:"不要每个音节都读满，弱读音节要轻要快。",words:["about","teacher","sofa","China"],ex:"Tell me about China."},
+{kk:"ə",ipa:"ə",g:"短元音",tip:"弱读专用：轻轻一带而过的“额”，最常见的音。",mouth:"嘴唇完全放松，微微张开。",tongue:"舌头自然平放。",mistake:"不要每个音节都读满，弱读音节要轻要快。",words:["about","banana","sofa","China"],ex:"Tell me about China."},
 {kk:"ɝ",ipa:"ɝː",g:"儿化元音",tip:"重读的儿化音：卷舌发“儿”，拉长。",mouth:"嘴唇微圆，舌尖卷起不碰上颚。",tongue:"舌尖向上卷，舌身绷紧。",mistake:"不要读成 /ə/ 加 /r/ 两段，要融合成一个音。",words:["bird","learn","word","girl"],ex:"Learn a new word."},
 {kk:"ɚ",ipa:"ɚ",g:"儿化元音",tip:"弱读的儿化音：轻轻卷舌带过。",mouth:"嘴唇放松，舌尖轻卷。",tongue:"舌尖微卷，力度轻。",mistake:"不要读得太重，它是弱读音节。",words:["teacher","water","mother","never"],ex:"My teacher is never late."},
 {kk:"aɪ",ipa:"aɪ",g:"双元音",tip:"从“啊”滑向“衣”，像中文“爱”但更夸张。",mouth:"先张大嘴，再收小。",tongue:"舌头由低向前上方滑动。",mistake:"滑动要完整，不要只读“啊”。",words:["my","time","like","five"],ex:"I like my time here."},
@@ -121,8 +122,18 @@ const PHONEMES=[
 {kk:"j",ipa:"j",g:"辅音",tip:"像中文“衣”的开头，快速滑向后面的元音。",mouth:"嘴角展开。",tongue:"舌面抬高靠前，快速滑动。",mistake:"yes 开头是 j，不是“爷”的音。",words:["yes","you","young","year"],ex:"Yes, you are young."},
 {kk:"h",ipa:"h",g:"辅音",tip:"轻轻呵气，像哈气擦玻璃。",mouth:"嘴巴自然张开。",tongue:"舌头放平，气流从喉部出。",mistake:"不要读得太重太摩擦。",words:["happy","home","how","hello"],ex:"Hello, how happy you are!"},
 ];
-const LETTERS="ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((L,i)=>({L,name:["eɪ","biː","siː","diː","iː","ef","dʒiː","eɪtʃ","aɪ","dʒeɪ","keɪ","el","em","en","oʊ","piː","kjuː","ɑːr","es","tiː","juː","viː","ˈdʌb.əl.juː","eks","waɪ","ziː"][i],sound:["æ","b","k","d","ɛ","f","ɡ","h","ɪ","dʒ","k","l","m","n","ɑ","p","kw","r","s","t","ʌ","v","w","ks","j","z"][i],word:["apple","book","cat","dog","egg","fish","go","happy","it","job","kite","love","my","no","on","pen","queen","read","see","tea","up","very","we","box","yes","zoo"][i]}));
-const CONFUSE_PAIRS=[["i","ɪ","see / sit：长短不同"],["æ","ɛ","cat / ten：嘴张大程度不同"],["θ","s","think / sink：舌尖伸不伸"],["ð","d","the / day：舌尖位置不同"],["v","w","very / we：咬唇还是收圆"],["n","ŋ","ten / sing：舌尖还是舌根"],["r","l","right / light：卷舌还是抵齿"],["ʊ","u","full / fool：短松还是长紧"]];
+const LETTERS="ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((L,i)=>({L,name:["eɪ","biː","siː","diː","iː","ef","dʒiː","eɪtʃ","aɪ","dʒeɪ","keɪ","el","em","en","oʊ","piː","kjuː","ɑːr","es","tiː","juː","viː","ˈdʌb.əl.juː","eks","waɪ","ziː"][i],sound:["æ","b","k","d","ɛ","f","ɡ","h","ɪ","dʒ","k","l","m","n","ɑ","p","kw","r","s","t","ʌ","v","w","ks","j","z"][i],kk:["æ","b","k","d","ɛ","f","g","h","ɪ","dʒ","k","l","m","n","a","p","kw","r","s","t","ʌ","v","w","ks","j","z"][i],word:["apple","book","cat","dog","egg","fish","go","happy","it","job","kite","love","my","no","on","pen","queen","read","see","tea","up","very","we","box","yes","zoo"][i],note:{"Q":"Q 几乎总是和 u 一起出现，qu 读组合音 /kw/，如 queen /kwiːn/。","X":"X 在 box 里读词末组合音 /ks/：bo + /ks/。","C":"这里练 C 的常见音 /k/（cat）；C 在 city 里读 /s/。","G":"这里练 G 的常见音 /g/（go）；G 在 age 里读 /dʒ/。","Y":"Y 作辅音时读 /j/（yes）；作元音时读 /aɪ/ 或 /i/。"}[L]||""}));
+// 易混淆音对比：left/right 为左右例词，界面文案与播放按钮共用同一值
+const CONFUSE_PAIRS=[
+{a:"i",b:"ɪ",left:"see",right:"sit",note:"长短不同：see 拉长微笑，sit 短促放松"},
+{a:"æ",b:"ɛ",left:"cat",right:"ten",note:"嘴张大程度不同：cat 张大，ten 较小"},
+{a:"θ",b:"s",left:"think",right:"sink",note:"舌尖伸不伸：think 舌尖在齿间，sink 舌尖在齿后"},
+{a:"ð",b:"d",left:"the",right:"day",note:"舌尖位置不同：the 舌尖在齿间，day 舌尖抵齿龈"},
+{a:"v",b:"w",left:"very",right:"we",note:"咬唇还是收圆：very 上齿咬下唇，we 嘴唇收圆"},
+{a:"n",b:"ŋ",left:"ten",right:"sing",note:"舌尖还是舌根：ten 舌尖抵齿龈，sing 舌根抬起"},
+{a:"r",b:"l",left:"right",right:"light",note:"卷舌还是抵齿：right 舌尖卷起，light 舌尖抵齿龈"},
+{a:"ʊ",b:"u",left:"full",right:"fool",note:"短松还是长紧：full 短促放松，fool 拉长收紧"},
+];
 const PHON_LESSONS=[
 {title:"自然拼读入门",body:"自然拼读就是看字母组合猜发音。比如 a_e 结构里 a 读 /eɪ/（name、cake），ee 读 /i/（see、tree），sh 读 /ʃ/（she、fish），ch 读 /tʃ/（chair、watch）。先记最常见的组合，见到生词先试着拼出来，再查音标核对。",ex:[["name cake game","a_e 读 /eɪ/"],["see tree green","ee 读 /i/"],["she fish wash","sh 读 /ʃ/"],["chair watch lunch","ch 读 /tʃ/"]]},
 {title:"重音：单词的节拍",body:"每个多音节单词都有一个音节读得最重、最长、最清楚，这叫重音。比如 teacher 重音在前，about 重音在后。重音读错，别人可能听不懂。查单词时看音标里 ˈ 符号，它后面的音节就是重读。",ex:[["teacher","ˈtiː.tʃɚ 重音在前"],["about","əˈbaʊt 重音在后"],["important","ɪmˈpɔːr.tənt 重音在中间"],["photography","重音在第二个音节"]]},
@@ -160,13 +171,14 @@ const SPEAKING=[
 {scene:"购物",lines:[["How much is this dress?","这条裙子多少钱？"],["It is ninety-nine yuan.","九十九元。"],["Can I try it on?","我可以试穿吗？"],["Sure, the fitting room is over there.","当然，试衣间在那边。"]]},
 {scene:"餐厅点餐",lines:[["A table for two, please.","请给一张两人桌。"],["What would you like to eat?","你想吃什么？"],["I would like noodles and juice.","我想要面条和果汁。"],["The bill, please.","请结账。"]]},
 ];
+// 翻译练习：groups 为要点同义组，每组命中任意表达即可；只作「关键词提示」+自评，不自动计分
 const TRANSLATE=[
-{cn:"我每天学英语。",en:"I study English every day.",keys:["study","english","every"]},
-{cn:"她是我的老师。",en:"She is my teacher.",keys:["she","teacher"]},
-{cn:"这本书很有趣。",en:"This book is interesting.",keys:["book","interesting"]},
-{cn:"我想要一杯水。",en:"I would like a glass of water.",keys:["water"]},
-{cn:"健康非常重要。",en:"Health is very important.",keys:["health","important"]},
-{cn:"我们应该保护环境。",en:"We should protect the environment.",keys:["protect","environment"]},
+{cn:"我每天学英语。",en:"I study English every day.",groups:[["i"],["study","learn"],["english"],["every day","daily","each day"]]},
+{cn:"她是我的老师。",en:"She is my teacher.",groups:[["she"],["is"],["my"],["teacher"]]},
+{cn:"这本书很有趣。",en:"This book is interesting.",groups:[["this"],["book"],["interesting","fun"]]},
+{cn:"我想要一杯水。",en:"I would like a glass of water.",groups:[["i"],["want","would like","'d like"],["glass","cup"],["water"]]},
+{cn:"健康非常重要。",en:"Health is very important.",groups:[["health"],["very","really"],["important"]]},
+{cn:"我们应该保护环境。",en:"We should protect the environment.",groups:[["we"],["should","ought to","must"],["protect"],["environment"]]},
 ];
 const WRITING_PROMPTS=[
 {prompt:"用 I like ... 写一句话，说说你喜欢什么。",key:"like",sample:"I like English and music."},
@@ -180,7 +192,7 @@ const ESSAYS=[
 const CET4_MOCK={
 cloze:{title:"选词填空（原创模拟题）",passage:"Learning English needs __1__. Students should practice __2__ day. With steady __3__, they will make __4__.",options:["patience","every","effort","progress"],answers:["patience","every","effort","progress"]},
 reading:{title:"仔细阅读（原创模拟题）",passage:"Many students find vocabulary difficult. Research shows that reviewing words at spaced intervals works better than reading them many times in one day. Short daily review is the key.",quiz:[["What works better according to research?",["Reading many times in one day","Reviewing at spaced intervals","Never reviewing","Only listening"],1,"原文第二句直接对比说明。"]]},
-translate:{title:"汉译英（原创模拟题）",cn:"随着科技的发展，越来越多的人在线学习。",en:"With the development of technology, more and more people learn online.",keys:["technology","more and more","online"]},
+translate:{title:"汉译英（原创模拟题）",cn:"随着科技的发展，越来越多的人在线学习。",en:"With the development of technology, more and more people learn online.",groups:[["technology","science and technology"],["more and more"],["people"],["learn","study"],["online"]]},
 essay:{title:"作文题目（原创模拟题）：The Importance of Daily Habits",sample:"Good habits shape our future. For students, a daily habit of reading and reviewing can bring steady progress. We do not need to do a lot each day; we only need to keep going. Small habits, repeated daily, lead to great success."}
 };
 // 水平测试 15 题: cat类别 q题 options ans解析 listen听力文本(可选)
@@ -209,4 +221,65 @@ const DAILY_SENTENCES=[
 ["Where there is a will, there is a way.","有志者事竟成。"],
 ["Bloom where you are planted.","在你扎根的地方开花。"],
 ["Today is a new beginning.","今天是新的开始。"],
+];
+
+// 单音示范音频：kk -> audio/ 下文件名。无经核听的美式单音录音时保持为空，
+// 界面明确标「单音待补」并禁用单音按钮，绝不用 TTS 读 IPA/字母冒充单音。
+const PHON_AUDIO={};
+// 辨音题：每题问法锁定一个目标音（第一个元音/开头/结尾等），只有一个正确答案。
+// [kk, 例词, 问法]；teacher 末尾归 /ɚ/，/ə/ 用 about 首音。
+const PHON_QUIZ=[
+["i","see","see 中 ee 的发音是什么？"],["ɪ","sit","sit 中 i 的发音是什么？"],
+["e","day","day 中 ay 的发音是什么？"],["ɛ","ten","ten 中 e 的发音是什么？"],
+["æ","apple","apple 第一个元音（字母 a）是什么？"],["a","father","father 第一个元音是什么？"],
+["ɔ","law","law 中 aw 的发音是什么？"],["o","go","go 中 o 的发音是什么？"],
+["ʊ","book","book 中 oo 的发音是什么？"],["u","food","food 中 oo 的发音是什么？"],
+["ʌ","cup","cup 中 u 的发音是什么？"],["ə","about","about 第一个音（弱读的 a）是什么？"],
+["ɝ","bird","bird 中 ir 的发音是什么？"],["ɚ","teacher","teacher 末尾 er 的发音是什么？"],
+["aɪ","my","my 中 y 的发音是什么？"],["aʊ","now","now 中 ow 的发音是什么？"],
+["ɔɪ","boy","boy 中 oy 的发音是什么？"],["p","pen","pen 开头的音是什么？"],
+["b","book","book 开头的音是什么？"],["t","tea","tea 开头的音是什么？"],
+["d","day","day 开头的音是什么？"],["k","cat","cat 开头的音是什么？"],
+["g","go","go 开头的音是什么？"],["f","fish","fish 开头的音是什么？"],
+["v","very","very 开头的音是什么？"],["θ","think","think 开头的音是什么？"],
+["ð","the","the 开头的音是什么？"],["s","see","see 开头的音是什么？"],
+["z","zoo","zoo 开头的音是什么？"],["ʃ","she","she 开头的音是什么？"],
+["ʒ","usually","usually 中间的 s 发什么音？"],["tʃ","chair","chair 开头的音是什么？"],
+["dʒ","job","job 开头的音是什么？"],["m","my","my 开头的音是什么？"],
+["n","no","no 开头的音是什么？"],["ŋ","sing","sing 结尾的音是什么？"],
+["l","love","love 开头的音是什么？"],["r","read","read 开头的音是什么？"],
+["w","we","we 开头的音是什么？"],["j","yes","yes 开头的音是什么？"],
+["h","happy","happy 开头的音是什么？"],
+];
+// 阅读课内词表：每篇逐词释义（本句词义/原形/词性），人名 Anna 除外；覆盖率由 tests 回测 100%
+const READING_GLOSS=[
+{has:{base:"have",pos:"v.三单",cn:"有"},a:{base:"a",pos:"art.",cn:"一个"},small:{base:"small",pos:"adj.",cn:"小的"},
+garden:{base:"garden",pos:"n.",cn:"花园"},she:{base:"she",pos:"pron.",cn:"她"},plants:{base:"plant",pos:"v.三单",cn:"种植"},
+flowers:{base:"flower",pos:"n.复数",cn:"花"},in:{base:"in",pos:"prep.",cn:"在……里/在（季节）"},spring:{base:"spring",pos:"n.",cn:"春天"},
+every:{base:"every",pos:"det.",cn:"每一"},morning:{base:"morning",pos:"n.",cn:"早晨"},waters:{base:"water",pos:"v.三单",cn:"给……浇水"},
+the:{base:"the",pos:"art.",cn:"这/那（特指）"},grow:{base:"grow",pos:"v.",cn:"生长"},slowly:{base:"slowly",pos:"adv.",cn:"慢慢地"},
+but:{base:"but",pos:"conj.",cn:"但是"},happily:{base:"happily",pos:"adv.",cn:"开心地"},believes:{base:"believe",pos:"v.三单",cn:"相信"},
+steps:{base:"step",pos:"n.复数",cn:"步子"},make:{base:"make",pos:"v.",cn:"带来；使"},big:{base:"big",pos:"adj.",cn:"大的"},
+changes:{base:"change",pos:"n.复数",cn:"改变"}},
+{more:{base:"more",pos:"det.",cn:"更多（more and more 越来越多）"},and:{base:"and",pos:"conj.",cn:"和；与"},
+students:{base:"student",pos:"n.复数",cn:"学生"},learn:{base:"learn",pos:"v.",cn:"学习"},english:{base:"English",pos:"n.",cn:"英语"},
+online:{base:"online",pos:"adv.",cn:"在线地"},courses:{base:"course",pos:"n.复数",cn:"课程"},are:{base:"be",pos:"v.",cn:"是（复数）"},
+flexible:{base:"flexible",pos:"adj.",cn:"灵活的"},often:{base:"often",pos:"adv.",cn:"常常"},free:{base:"free",pos:"adj.",cn:"免费的"},
+however:{base:"however",pos:"adv.",cn:"然而"},'self-discipline':{base:"self-discipline",pos:"n.",cn:"自律"},
+is:{base:"be",pos:"v.",cn:"是（单数）"},necessary:{base:"necessary",pos:"adj.",cn:"必要的"},
+should:{base:"should",pos:"modal v.",cn:"应该"},make:{base:"make",pos:"v.",cn:"制定（make a plan）"},
+a:{base:"a",pos:"art.",cn:"一个"},daily:{base:"daily",pos:"adj.",cn:"每日的"},plan:{base:"plan",pos:"n.",cn:"计划"},
+follow:{base:"follow",pos:"v.",cn:"遵循；坚持"},it:{base:"it",pos:"pron.",cn:"它（指计划）"},with:{base:"with",pos:"prep.",cn:"凭借；有"},
+steady:{base:"steady",pos:"adj.",cn:"持续稳定的"},effort:{base:"effort",pos:"n.",cn:"努力"},progress:{base:"progress",pos:"n.",cn:"进步"},
+will:{base:"will",pos:"modal v.",cn:"将要"},come:{base:"come",pos:"v.",cn:"到来"}},
+];
+// 7 天日课：发音/词汇/语法/听力/阅读/听写/理解题，含旧词复习；grammar/listening/reading 为对应数组下标
+const DAYS=[
+{day:1,title:"从 A、B、C 开始",letters:["A","B","C"],phonemes:["æ","b","k"],words:["apple","book","cat","water","happy","learn","friend","school","time","day"],review:[],grammar:0,listening:0,reading:0,dictation:"I have a book.",quiz:["I have a book. 的意思是？",["我有一本书。","我读一本书。","这本书是我的。"],0,"have 是「有」，a book 是一本书。"]},
+{day:2,title:"元音初体验",letters:["D","E","F","G"],phonemes:["d","ɛ","f","g"],words:["good","morning","family","people","work","study","speak","listen","read","write"],review:["apple","book","cat"],grammar:1,listening:1,reading:0,dictation:"I study English every day.",quiz:["study 的意思是？",["学习","工作","阅读"],0,"study 是学习。"]},
+{day:3,title:"辅音跟读",letters:["H","I","J","K"],phonemes:["h","ɪ","dʒ","k"],words:["help","important","different","because","before","after","always","often","usually","question"],review:["good","morning","study"],grammar:2,listening:1,reading:1,dictation:"She is my teacher.",quiz:["She is my teacher. 中 is 的意思是？",["是","有","去"],0,"be 动词 is 表示「是」。"]},
+{day:4,title:"长短元音对比",letters:["L","M","N","O"],phonemes:["i","ɪ","æ","ɛ"],words:["answer","practice","remember","forget","understand","believe","decide","improve","develop","increase"],review:["help","important","always"],grammar:3,listening:2,reading:1,dictation:"Please drink some water.",quiz:["practice 的意思是？",["练习","忘记","回答"],0,"practice 是练习。"]},
+{day:5,title:"齿间音与卷舌",letters:["P","Q","R","S"],phonemes:["θ","ð","r","l"],words:["reduce","environment","society","technology","education","experience","knowledge","opportunity","challenge","achieve"],review:["answer","practice","believe"],grammar:4,listening:2,reading:0,dictation:"He studies English at night.",quiz:["He studies 中 studies 为什么加 es？",["第三人称单数","过去式","复数"],0,"一般现在时第三人称单数动词加 s/es。"]},
+{day:6,title:"双元音滑动",letters:["T","U","V","W"],phonemes:["e","aɪ","aʊ","ɔɪ"],words:["available","necessary","possible","common","recent","general","particular","consider","suggest","require"],review:["environment","education","knowledge"],grammar:5,listening:3,reading:1,dictation:"I watched a film yesterday.",quiz:["yesterday 提示用什么时态？",["一般过去时","一般现在时","将来时"],0,"yesterday 是过去时间，用过去式。"]},
+{day:7,title:"一周复习与整合",letters:["X","Y","Z"],phonemes:["ə","ɚ","ŋ","ʃ"],words:["provide","support","effect","affect","benefit","advantage","culture","health","habit","effort"],review:["available","necessary","possible","apple","book","cat"],grammar:6,listening:3,reading:1,dictation:"Small steps make big changes.",quiz:["Do you like English? 属于什么句型？",["疑问句","否定句","感叹句"],0,"Do 开头是一般疑问句。"]},
 ];
