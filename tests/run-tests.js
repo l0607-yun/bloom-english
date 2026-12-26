@@ -6,7 +6,7 @@ const Logic=require(path.join(root,"logic.js"));
 const sandbox={console};
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(root,"data.js"),"utf8")+
-  ";globalThis.__D={WORDS,PHONEMES,LETTERS,CONFUSE_PAIRS,PHON_QUIZ,PHON_AUDIO,READING,READING_GLOSS,TRANSLATE,CET4_MOCK,DAYS,GRAMMAR,LISTENING,DIALOGUES};",sandbox);
+  ";globalThis.__D={WORDS,PHONEMES,LETTERS,CONFUSE_PAIRS,PHON_QUIZ,PHON_AUDIO,PHON_SYNTH,READING,READING_GLOSS,TRANSLATE,CET4_MOCK,DAYS,GRAMMAR,LISTENING,DIALOGUES};",sandbox);
 const D=sandbox.__D;
 const appSrc=fs.readFileSync(path.join(root,"app.js"),"utf8");
 let pass=0,fail=0;
@@ -21,7 +21,19 @@ eq(D.LETTERS.length,26,"26 字母齐全");
 eq(D.LETTERS[0].sound,"æ","A 常见音 /æ/");
 eq(D.LETTERS[16].note.includes("/kw/"),true,"Q 标明 qu 组合音 /kw/");
 eq(D.LETTERS[23].note.includes("/ks/"),true,"X 标明词末 /ks/");
-ok(appSrc.includes("单音待补"),"单音缺失时界面标「单音待补」");
+ok(!appSrc.includes("单音待补"),"界面不再出现「单音待补」");
+ok(!/data-phon-single[^>]*disabled/.test(appSrc),"单音按钮不再 disabled");
+ok(appSrc.includes("合成示范音"),"界面标注单音为合成示范音");
+// 41 个 KK 音标全部有合成参数且类型合法（另含 kw/ks 组合音）
+eq(D.PHONEMES.length,41,"41 个 KK 音标");
+const SYNTH_TYPES=["vowel","diphthong","fric","stop","affricate","nasal","approx","seq"];
+D.PHONEMES.forEach(p=>{const s=D.PHON_SYNTH[p.kk];
+  ok(!!s&&SYNTH_TYPES.includes(s.type),`/${p.kk}/ 有合法合成参数`,s?s.type:"缺失");
+  if(s&&(s.type==="vowel"||s.type==="diphthong"||s.type==="nasal"||s.type==="approx"))
+    ok(Array.isArray(s.f)&&s.f.length===3&&s.f.every(x=>x>100&&x<4000),`/${p.kk}/ 共振峰 F1/F2/F3 合法`);
+  if(s&&s.type==="stop")ok(s.dur<0.35,`/${p.kk}/ 塞音短促无元音尾 dur=${s.dur}`);});
+["kw","ks"].forEach(k=>ok(!!D.PHON_SYNTH[k],`组合音 /${k}/ 有合成参数`));
+D.LETTERS.forEach(l=>ok(!!D.PHON_SYNTH[l.kk],`字母 ${l.L} 常见音 /${l.sound}/ 可合成`));
 ok(appSrc.includes("默认一按听字母名称音"),"字母默认点按播放名称音（用户反馈）");
 ok(appSrc.includes("data-confuse-word"),"易混淆按钮用 data-confuse-word 播放屏幕例词");
 
@@ -250,7 +262,7 @@ ok(appSrc.includes("下一课"),"未完成课显示为下一课、不打勾");
 // 15 兼容与缓存
 ok(appSrc.includes("dialogue:{start:\"\",lessons:{}}"),"dialogue 新增字段有迁移默认值");
 const swSrc=fs.readFileSync(path.join(root,"sw.js"),"utf8");
-ok(swSrc.includes("bloom-v5"),"SW 缓存已升版本");
+ok(swSrc.includes("bloom-v6"),"SW 缓存已升版本");
 ok(swSrc.includes("网络优先"),"SW 网络优先，旧缓存能更新到新课程");
 
 console.log(`\n结果：${pass} 通过，${fail} 失败`);

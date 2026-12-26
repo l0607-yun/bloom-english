@@ -38,6 +38,7 @@ function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("show"
 // ---------- 语音 ----------
 let loopTimer=null,speakToken=0,phonAudioEl=null;
 function stopSpeak(){speakToken++;try{speechSynthesis.cancel();}catch(e){}clearInterval(loopTimer);
+  stopSynth();
   if(phonAudioEl){try{phonAudioEl.pause();phonAudioEl.currentTime=0;}catch(e){}}}
 function utter(text,opts,token,onend){
   const u=new SpeechSynthesisUtterance(text);u.lang="en-US";
@@ -58,7 +59,8 @@ function speakSeq(items,opts={}){
   stopSpeak();const token=speakToken;let i=0;
   const next=()=>{if(token!==speakToken||i>=items.length)return;
     const it=items[i++];
-    if(it.audio){playAudioFile(it.audio,token,()=>setTimeout(next,opts.gap??450));}
+    if(it.phon){const d=playPhon(it.phon,{inSeq:true,slow:opts.slow});setTimeout(next,d*1000+(opts.gap??450));}
+    else if(it.audio){playAudioFile(it.audio,token,()=>setTimeout(next,opts.gap??450));}
     else{try{utter(it.text,opts,token,()=>setTimeout(next,opts.gap??450));}catch(e){toast("此浏览器不支持语音合成");}}};
   next();
 }
@@ -68,17 +70,98 @@ function playAudioFile(src,token,onend){
   phonAudioEl.onerror=()=>{toast("单音音频加载失败");if(onend)onend();};
   phonAudioEl.play().catch(()=>toast("音频播放被浏览器拦截，请再点一次"));
 }
-// 单音：只有 PHON_AUDIO 里有经核听的录音才播；没有就如实提示，绝不用 TTS 读 IPA/字母冒充
+// 单音：PHON_AUDIO 有真人录音时优先播录音；否则用 WebAudio 按 PHON_SYNTH 参数合成示范音
+// （共振峰/滤波噪声合成，非真人录音，界面如实标注；绝不用 TTS 读 IPA/字母冒充）
 function phonAudioSrc(kk){return (typeof PHON_AUDIO!=="undefined"&&PHON_AUDIO[kk])?"audio/"+PHON_AUDIO[kk]:null;}
-function playPhon(kk){
+let audioCtx=null,masterGain=null,noiseBuf=null;const activeSynths=new Set();
+function ensureAudio(){ // 必须在用户手势内创建/resume（iPhone Safari）
+  if(!audioCtx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
+    audioCtx=new AC();masterGain=audioCtx.createGain();masterGain.gain.value=0.9;masterGain.connect(audioCtx.destination);}
+  if(audioCtx.state==="suspended")audioCtx.resume();
+  return audioCtx;
+}
+function getNoise(ctx){if(!noiseBuf){noiseBuf=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);
+  const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;}return noiseBuf;}
+function stopSynth(){activeSynths.forEach(s=>{try{const t=audioCtx.currentTime;
+  s.out.gain.cancelScheduledValues(t);s.out.gain.setValueAtTime(s.out.gain.value,t);
+  s.out.gain.linearRampToValueAtTime(0,t+0.03);
+  s.srcs.forEach(n=>{try{n.stop(t+0.05);}catch(e){}});}catch(e){}});activeSynths.clear();}
+function phonDur(kk,slow){const p=PHON_SYNTH[kk];if(!p)return 0.5;
+  const base=p.type==="seq"?p.parts.reduce((a,x)=>a+phonDur(x,false)*0.75,0):p.dur;
+  return base*(slow?1.6:1);}
+// 在 t0 时刻合成一个单音，返回结束时间
+function synthAt(ctx,out,kk,t0,slow,srcs){
+  const p=PHON_SYNTH[kk];if(!p)return t0;
+  const dur=(p.dur||0.4)*(slow?1.6:1);
+  const env=(g,t,a,peak,r,d=dur)=>{g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+a);
+    g.gain.setValueAtTime(peak,Math.max(t+a,t+d-r));g.gain.linearRampToValueAtTime(0,t+d);};
+  const noise=(t,d)=>{const s=ctx.createBufferSource();s.buffer=getNoise(ctx);s.loop=true;
+    s.start(t);s.stop(t+d+0.05);srcs.push(s);return s;};
+  const buzz=(t,d,f0)=>{const o=ctx.createOscillator();o.type="sawtooth";
+    o.frequency.setValueAtTime(f0||122,t);o.frequency.linearRampToValueAtTime((f0||122)*0.92,t+d);
+    o.start(t);o.stop(t+d+0.05);srcs.push(o);return o;};
+  // 声源经三路并联共振峰带通（可滑动到 f2）
+  const formantVoice=(t,d,f,f2,peak,lowpass)=>{
+    const src=buzz(t,d),g=ctx.createGain();env(g,t,0.04,peak,Math.min(0.09,d*0.4),d);
+    [1,0.55,0.28].forEach((amp,i)=>{const bp=ctx.createBiquadFilter();bp.type="bandpass";
+      bp.frequency.setValueAtTime(f[i],t);bp.Q.value=Math.max(4,f[i]/(90+i*40));
+      if(f2)bp.frequency.exponentialRampToValueAtTime(f2[i],t+d*0.92);
+      const fg=ctx.createGain();fg.gain.value=amp;src.connect(bp);bp.connect(fg);fg.connect(g);});
+    if(lowpass){const lp=ctx.createBiquadFilter();lp.type="lowpass";lp.frequency.value=lowpass;
+      const lg=ctx.createGain();lg.gain.value=0.25;src.connect(lp);lp.connect(lg);lg.connect(g);}
+    g.connect(out);};
+  const fricNoise=(t,d,band,peak,voiced)=>{
+    const src=noise(t,d),g=ctx.createGain();env(g,t,0.05,peak,Math.min(0.09,d*0.4),d);
+    const hp=ctx.createBiquadFilter();hp.type="highpass";hp.frequency.value=band[0];
+    const bp=ctx.createBiquadFilter();bp.type="bandpass";bp.frequency.value=band[1];bp.Q.value=0.8;
+    src.connect(hp);hp.connect(bp);bp.connect(g);g.connect(out);
+    if(voiced){const b=buzz(t,d,112),lp=ctx.createBiquadFilter();lp.type="lowpass";lp.frequency.value=420;
+      const bg=ctx.createGain();env(bg,t,0.04,peak*0.55,Math.min(0.09,d*0.4),d);b.connect(lp);lp.connect(bg);bg.connect(out);}};
+  if(p.type==="vowel"||p.type==="diphthong")formantVoice(t0,dur,p.f,p.f2,0.85);
+  else if(p.type==="nasal")formantVoice(t0,dur,p.f,null,0.7,1300);
+  else if(p.type==="approx")formantVoice(t0,dur,p.f,p.f2,0.75);
+  else if(p.type==="fric")fricNoise(t0,dur,p.band,p.gain,p.voiced);
+  else if(p.type==="stop"||p.type==="affricate"){
+    const placeF={labial:800,alveolar:3800,velar:1900}[p.place||"alveolar"];
+    let t=t0;
+    if(p.voiced){const b=buzz(t,0.07,105),lp=ctx.createBiquadFilter();lp.type="lowpass";lp.frequency.value=300;
+      const bg=ctx.createGain();bg.gain.setValueAtTime(0.16,t);bg.gain.linearRampToValueAtTime(0,t+0.07);
+      b.connect(lp);lp.connect(bg);bg.connect(out);t+=0.05;} // voicing bar，闭塞期声带振动
+    const burst=noise(t,0.03),bp=ctx.createBiquadFilter();bp.type="bandpass";bp.frequency.value=placeF;bp.Q.value=0.9;
+    const bg2=ctx.createGain();bg2.gain.setValueAtTime(0.9,t);bg2.gain.exponentialRampToValueAtTime(0.01,t+0.03);
+    burst.connect(bp);bp.connect(bg2);bg2.connect(out);
+    if(p.type==="affricate"){fricNoise(t+0.02,dur-0.02,[1600,3000],p.voiced?0.6:0.85,p.voiced);}
+    else if(p.asp>0.02){ // 清塞音送气噪声（不是元音尾巴）
+      const a=noise(t+0.015,p.asp),hp=ctx.createBiquadFilter();hp.type="highpass";hp.frequency.value=2500;
+      const ag=ctx.createGain();ag.gain.setValueAtTime(0.4,t+0.015);
+      ag.gain.exponentialRampToValueAtTime(0.01,t+0.015+p.asp);
+      a.connect(hp);hp.connect(ag);ag.connect(out);}
+    // 部位共振峰短过渡（快速衰减，不构成 /ə/ 元音尾）
+    const locus={labial:[350,800,2200],alveolar:[350,1700,2600],velar:[350,2300,2800]}[p.place||"alveolar"];
+    formantVoice(t+0.01,0.07,locus,null,0.22);
+    return t0+dur;
+  }
+  else if(p.type==="seq"){let t=t0;p.parts.forEach(x=>{t=synthAt(ctx,out,x,t,slow,srcs)-phonDur(x,slow)*0.25;});return t;}
+  return t0+dur;
+}
+function playPhon(kk,opts={}){
   const src=phonAudioSrc(kk);
-  if(!src){toast("单音待补：暂无经核听的美式单音录音，先听例词");return false;}
-  stopSpeak();playAudioFile(src,speakToken);return true;
+  if(!opts.inSeq)stopSpeak();
+  if(src){playAudioFile(src,speakToken,opts.onend);return 0.8;}
+  const ctx=ensureAudio();if(!ctx){toast("此浏览器不支持音频合成");return 0;}
+  const out=ctx.createGain();out.gain.value=1;out.connect(masterGain);
+  const entry={out,srcs:[]};activeSynths.add(entry);
+  const end=synthAt(ctx,out,kk,ctx.currentTime+0.02,opts.slow,entry.srcs);
+  const dur=Math.max(0.1,end-ctx.currentTime);
+  setTimeout(()=>activeSynths.delete(entry),dur*1000+200);
+  if(opts.loop){const token=speakToken;
+    loopTimer=setInterval(()=>{if(token===speakToken)playPhon(kk,{slow:opts.slow,inSeq:true});},dur*1000+550);
+    toast("循环播放单音中，点「停止」结束");}
+  if(opts.onend)setTimeout(opts.onend,dur*1000);
+  return dur;
 }
 function phonBtnHTML(kk,label){
-  const src=phonAudioSrc(kk);
-  return src?`<button class="btn ghost small" data-phon-single="${esc(kk)}">${label||"▶ 单音"}</button>`
-    :`<button class="btn ghost small" disabled title="暂无经核听的美式单音录音">${label||"单音"}（单音待补）</button>`;
+  return `<button class="btn ghost small" data-phon-single="${esc(kk)}">${label||"▶ 单音 /"+esc(kk)+"/"}</button>`;
 }
 // ---------- 录音 ----------
 let recorder=null,recChunks=[],recUrl=null;
@@ -338,7 +421,7 @@ VIEWS.phonetics=function(v,arg){
   else if(arg)return phonDetail(v,arg);
   const groups=[...new Set(PHONEMES.map(p=>p.g))];
   const preselect=arg&&String(arg).startsWith("letter:")?String(arg).slice(7):null;
-  v.innerHTML=`<h1>音标学习</h1><p class="sub">跟着周育如老师学 KK 音标（通用美式）。点字母直接听常见发音；点音标听读法，「讲解」单独打开嘴型与跟读。${Object.keys(PHON_AUDIO).length?"":"<br><b>单音待补</b>：暂无经核听的美式单音录音，单音按钮已禁用，先听例词跟读，不用机器朗读冒充单音。"}</p>
+  v.innerHTML=`<h1>音标学习</h1><p class="sub">跟着周育如老师学 KK 音标（通用美式）。点音标直接听单音，「讲解」单独打开嘴型与跟读。<br>单音为合成示范音，非真人录音；例词为系统美式朗读。</p>
   <div class="card"><b>我的 KK 课程进度</b>
     <label class="f">当前学到哪里（自己填写）</label>
     <input type="text" id="kkText" placeholder="例如：第 5 课 长元音" value="${esc(S.kkCourse.text)}">
@@ -350,11 +433,11 @@ VIEWS.phonetics=function(v,arg){
   <div class="letter-grid">${LETTERS.map(l=>`<button class="letter-tile" data-letter="${l.L}" aria-label="字母 ${l.L}，常见发音 /${esc(l.sound)}/"><b>${l.L}</b><small>/${esc(l.name)}/ · /${esc(l.sound)}/</small></button>`).join("")}</div>
   <div id="letterInfo"></div>
   ${groups.map(g=>`<h2>${g}</h2><div class="phon-grid">${PHONEMES.filter(p=>p.g===g).map(p=>`
-    <div class="phon-tile"><button class="phon-play" data-phon-play="${esc(p.kk)}" aria-label="听 /${esc(p.kk)}/"><b>/${esc(p.kk)}/</b><small>${S.phonLearned[p.kk]?"✓ 已学 · ":""}${phonAudioSrc(p.kk)?"▶ 单音":"▶ 例词 "+esc(p.words[0])+"（单音待补）"}</small></button><button class="phon-more" data-phon="${esc(p.kk)}">讲解 ›</button></div>`).join("")}</div>`).join("")}
+    <div class="phon-tile"><button class="phon-play" data-phon-play="${esc(p.kk)}" aria-label="听 /${esc(p.kk)}/"><b>/${esc(p.kk)}/</b><small>${S.phonLearned[p.kk]?"✓ 已学 · ":""}▶ 单音</small></button><button class="phon-more" data-phon="${esc(p.kk)}">讲解 ›</button></div>`).join("")}</div>`).join("")}
   <h2>易混淆音对比</h2>
   <div class="card" style="padding:8px 18px">${CONFUSE_PAIRS.map(pr=>`
     <div class="line-row"><span><b>/${pr.a}/</b> ${esc(pr.left)} vs <b>/${pr.b}/</b> ${esc(pr.right)}<br><small class="sub">${esc(pr.note)}</small></span>
-    <span><button class="speak-btn" data-confuse-word="${esc(pr.left)}">▶ 听 ${esc(pr.left)}</button><button class="speak-btn" data-confuse-word="${esc(pr.right)}">▶ 听 ${esc(pr.right)}</button></span></div>`).join("")}</div>
+    <span><button class="speak-btn" data-phon-single="${esc(pr.a)}">▶ 单音 /${esc(pr.a)}/</button><button class="speak-btn" data-phon-single="${esc(pr.b)}">▶ 单音 /${esc(pr.b)}/</button><button class="speak-btn" data-confuse-word="${esc(pr.left)}">▶ 听 ${esc(pr.left)}</button><button class="speak-btn" data-confuse-word="${esc(pr.right)}">▶ 听 ${esc(pr.right)}</button></span></div>`).join("")}</div>
   <h2>KK 与美式 IPA 对照表</h2>
   <p class="sub">KK 是周育如老师课程用的标音系统，IPA 是国际音标。发音相同，只是写法不同，别混淆。</p>
   <div class="card"><table class="kk"><tr><th>KK</th><th>美式 IPA</th><th>例词</th></tr>
@@ -366,29 +449,23 @@ VIEWS.phonetics=function(v,arg){
   $("#kkSave",v).addEventListener("click",()=>{S.kkCourse={text:$("#kkText",v).value.trim(),pct:+$("#kkPct",v).value};save();toast("KK 课程进度已保存");});
   function selectLetter(l,play=true){
     $$("[data-letter]",v).forEach(b=>b.classList.toggle("selected",b.dataset.letter===l.L));
-    const hasSingle=!!phonAudioSrc(l.kk);
     $("#letterInfo",v).innerHTML=`<div class="card letter-panel"><b style="font-size:1.3rem">字母 ${l.L}</b>
     <p>当前发音（常见音）<b>/${esc(l.sound)}/</b> · 例词 <b>${esc(l.word)}</b><br>
     <span class="sub">名称音 /${esc(l.name)}/（念字母表时的音）${l.note?"<br>"+esc(l.note):""}</span></p>
     <div class="btn-row">
       <button class="btn ghost small" id="ltName">▶ 名称音 /${esc(l.name)}/</button>
-      ${hasSingle?`<button class="btn ghost small" data-phon-single="${esc(l.kk)}">▶ 单音 /${esc(l.sound)}/</button>`
-        :`<button class="btn ghost small" disabled title="暂无经核听的美式单音录音">单音 /${esc(l.sound)}/（单音待补）</button>`}
+      <button class="btn ghost small" data-phon-single="${esc(l.kk)}">▶ 单音 /${esc(l.sound)}/</button>
       <button class="btn ghost small" id="ltWord">▶ 例词 ${esc(l.word)}</button>
-      ${hasSingle?`<button class="btn small" id="ltFollow">跟读三遍 /${esc(l.sound)}/ ×3 + ${esc(l.word)}</button>`
-        :`<button class="btn small" id="ltFollowWord">跟读三遍（例词）${esc(l.word)} ×3</button>`}
+      <button class="btn small" id="ltFollow">跟读三遍 /${esc(l.sound)}/ ×3 + ${esc(l.word)}</button>
       <button class="btn ghost small" id="ltStop">■ 停止</button>
     </div>
-    ${hasSingle?"":'<p class="sub">单音待补：没有经核听的单音录音前不冒充播放；先用例词跟读，单音补齐后这里自动启用。</p>'}
+    <p class="sub">单音为合成示范音，非真人录音；例词为系统美式朗读。</p>
     </div>`;
     $("#ltName",v).addEventListener("click",()=>speak(l.L));
     $("#ltWord",v).addEventListener("click",()=>speak(l.word,{slow:true}));
     $("#ltStop",v).addEventListener("click",stopSpeak);
-    const fw=$("#ltFollowWord",v);
-    if(fw)fw.addEventListener("click",()=>speakSeq([{text:l.word},{text:l.word},{text:l.word}],{slow:true}));
-    const f=$("#ltFollow",v);
-    if(f)f.addEventListener("click",()=>{const src=phonAudioSrc(l.kk);
-      speakSeq([{audio:src},{audio:src},{audio:src},{text:l.word}]);});
+    $("#ltFollow",v).addEventListener("click",()=>
+      speakSeq([{phon:l.kk},{phon:l.kk},{phon:l.kk},{text:l.word}]));
     if(play){ // 默认一按听字母名称音；常见单音/例词在展开按钮里单独听
       speak(l.L);
     }
@@ -398,10 +475,7 @@ VIEWS.phonetics=function(v,arg){
     $("#letterInfo",v).scrollIntoView({behavior:"smooth",block:"start"});
   }));
   if(preselect){const l=LETTERS.find(x=>x.L===preselect);if(l)selectLetter(l,false);}
-  $$("[data-phon-play]",v).forEach(b=>b.addEventListener("click",()=>{
-    const p=PHONEMES.find(x=>x.kk===b.dataset.phonPlay);if(!p)return;
-    if(phonAudioSrc(p.kk))playPhon(p.kk);else speak(p.words[0],{slow:true});
-  }));
+  $$("[data-phon-play]",v).forEach(b=>b.addEventListener("click",()=>playPhon(b.dataset.phonPlay)));
   $$("[data-confuse-word]",v).forEach(b=>b.addEventListener("click",()=>speak(b.dataset.confuseWord,{slow:true})));
   $$("[data-phon]",v).forEach(b=>b.addEventListener("click",()=>go("phonetics",b.dataset.phon)));
 };
@@ -422,11 +496,12 @@ function phonDetail(v,kk){
     <p class="sub">${esc(p.g)} · 发音相同，写法不同</p>
     <div class="btn-row" style="justify-content:center">
       ${phonBtnHTML(p.kk,"▶ 单音 /"+p.kk+"/")}
+      <button class="btn ghost small" id="phonLoop">↻ 循环单音</button>
+      <button class="btn ghost small" id="phonSlow">🐢 慢速单音</button>
       <button class="btn small" data-act="speak" data-text="${esc(p.words[0])}">▶ 例词 ${esc(p.words[0])}</button>
-      <button class="btn ghost small" data-act="speak" data-text="${esc(p.words[0])}" data-loop="1">↻ 循环例词</button>
-      <button class="btn ghost small" data-act="speak" data-text="${esc(p.words[0])}" data-slow="1">🐢 慢速例词</button>
       <button class="btn ghost small" id="stopBtn">■ 停止</button>
     </div>
+    <p class="sub">单音为合成示范音，非真人录音；例词为系统美式朗读。</p>
     <button class="btn ${S.phonLearned[p.kk]?"green":"ghost"} small" id="learnedBtn">${S.phonLearned[p.kk]?"✓ 已学会":"标记已学会"}</button>
   </div>
   <div class="card">
@@ -445,6 +520,8 @@ function phonDetail(v,kk){
     <div id="phonQuiz">${quizOpts.map(o=>`<button class="opt" data-kk="${esc(o.kk)}">KK /${esc(o.kk)}/ · IPA /${esc(o.ipa)}/</button>`).join("")}</div>
     <div id="phonFb"></div></div>`;
   $("#stopBtn",v).addEventListener("click",stopSpeak);
+  $("#phonLoop",v).addEventListener("click",()=>playPhon(p.kk,{loop:true}));
+  $("#phonSlow",v).addEventListener("click",()=>playPhon(p.kk,{slow:true}));
   $("#learnedBtn",v).addEventListener("click",()=>{
     if(!S.phonLearned[p.kk]){S.phonLearned[p.kk]=true;awardOnce("phon|"+p.kk,3);completeTask("phon");save();}
     go("phonetics",kk);});
@@ -1103,7 +1180,7 @@ function dayDetail(v,dayNum){
     mark(key);}));
   $$("[data-day-letter]",v).forEach(b=>b.addEventListener("click",()=>{
     const l=LETTERS.find(x=>x.L===b.dataset.dayLetter);
-    if(phonAudioSrc(l.kk))playPhon(l.kk);else speak(l.word,{slow:true});}));
+    playPhon(l.kk);}));
   $$("[data-day-word]",v).forEach(b=>b.addEventListener("click",()=>speak(b.dataset.dayWord,{slow:true})));
   $("#dayDictPlay",v).addEventListener("click",()=>speak(d.dictation,{slow:true}));
   const dc=$("#dayDictCheck",v);
