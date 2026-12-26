@@ -346,7 +346,7 @@ VIEWS.phonetics=function(v,arg){
     <input type="range" id="kkPct" min="0" max="100" value="${S.kkCourse.pct}">
     <div class="btn-row"><button class="btn small" id="kkSave">保存进度</button></div></div>
   <h2>26 个字母：名称音 vs 常见发音</h2>
-  <p class="sub">点字母卡先听常见发音（如 A 在 apple 里的 /æ/），展开后可分别听名称音、单音、例词，或跟读三遍。</p>
+  <p class="sub">点字母卡听字母的名称音（如 A 念 /eɪ/）。展开后可听单音、例词，或跟读三遍；常见发音是它在单词里的音（如 A 在 apple 里的 /æ/）。</p>
   <div class="letter-grid">${LETTERS.map(l=>`<button class="letter-tile" data-letter="${l.L}" aria-label="字母 ${l.L}，常见发音 /${esc(l.sound)}/"><b>${l.L}</b><small>/${esc(l.name)}/ · /${esc(l.sound)}/</small></button>`).join("")}</div>
   <div id="letterInfo"></div>
   ${groups.map(g=>`<h2>${g}</h2><div class="phon-grid">${PHONEMES.filter(p=>p.g===g).map(p=>`
@@ -389,13 +389,13 @@ VIEWS.phonetics=function(v,arg){
     const f=$("#ltFollow",v);
     if(f)f.addEventListener("click",()=>{const src=phonAudioSrc(l.kk);
       speakSeq([{audio:src},{audio:src},{audio:src},{text:l.word}]);});
-    if(play){ // 默认一按听常见发音：有单音播单音，没有则慢读例词并明确标注
-      if(hasSingle)playPhon(l.kk);else speak(l.word,{slow:true});
+    if(play){ // 默认一按听字母名称音；常见单音/例词在展开按钮里单独听
+      speak(l.L);
     }
   }
   $$("[data-letter]",v).forEach(b=>b.addEventListener("click",()=>{
     const l=LETTERS.find(x=>x.L===b.dataset.letter);selectLetter(l,true);
-    $("#letterInfo",v).scrollIntoView({behavior:"smooth",block:"nearest"});
+    $("#letterInfo",v).scrollIntoView({behavior:"smooth",block:"start"});
   }));
   if(preselect){const l=LETTERS.find(x=>x.L===preselect);if(l)selectLetter(l,false);}
   $$("[data-phon-play]",v).forEach(b=>b.addEventListener("click",()=>{

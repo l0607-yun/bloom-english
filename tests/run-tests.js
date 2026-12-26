@@ -22,8 +22,7 @@ eq(D.LETTERS[0].sound,"æ","A 常见音 /æ/");
 eq(D.LETTERS[16].note.includes("/kw/"),true,"Q 标明 qu 组合音 /kw/");
 eq(D.LETTERS[23].note.includes("/ks/"),true,"X 标明词末 /ks/");
 ok(appSrc.includes("单音待补"),"单音缺失时界面标「单音待补」");
-ok(!/speak\(l\.L\)/.test(appSrc.replace('$("#ltName",v).addEventListener("click",()=>speak(l.L));',"")),
-  "字母默认点按不把字母交给 TTS（仅名称音按钮用）");
+ok(appSrc.includes("默认一按听字母名称音"),"字母默认点按播放名称音（用户反馈）");
 ok(appSrc.includes("data-confuse-word"),"易混淆按钮用 data-confuse-word 播放屏幕例词");
 
 // 2 易混淆 8 组 16 按钮数据对应
@@ -251,7 +250,7 @@ ok(appSrc.includes("下一课"),"未完成课显示为下一课、不打勾");
 // 15 兼容与缓存
 ok(appSrc.includes("dialogue:{start:\"\",lessons:{}}"),"dialogue 新增字段有迁移默认值");
 const swSrc=fs.readFileSync(path.join(root,"sw.js"),"utf8");
-ok(swSrc.includes("bloom-v4"),"SW 缓存已升版本");
+ok(swSrc.includes("bloom-v5"),"SW 缓存已升版本");
 ok(swSrc.includes("网络优先"),"SW 网络优先，旧缓存能更新到新课程");
 
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
