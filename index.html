@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fdf6f3">
+<title>Bloom English · 英语成长日记</title>
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg-petals" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+<header id="topbar">
+  <div class="brand"><span class="brand-flower" aria-hidden="true">✿</span> Bloom English</div>
+  <button id="themeBtn" class="icon-btn" aria-label="切换深色模式">◐</button>
+</header>
+<main id="app" aria-live="polite"></main>
+<nav id="tabbar" aria-label="主导航">
+  <div id="tabIndicator"></div>
+  <button data-nav="home" class="tab active"><span>首页</span></button>
+  <button data-nav="phonetics" class="tab"><span>音标</span></button>
+  <button data-nav="words" class="tab"><span>单词</span></button>
+  <button data-nav="grammar" class="tab"><span>语法</span></button>
+  <button data-nav="me" class="tab"><span>我的</span></button>
+</nav>
+<div id="modalRoot"></div>
+<div id="toast" role="status"></div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
