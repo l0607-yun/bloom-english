@@ -44,9 +44,9 @@ ok(b64Total>100000&&b64Total<600000,"内嵌音频解码总大小合理",`${b64To
 ok(Buffer.byteLength(audioDataSrc)<600000,"audio-data.js 文件大小合理",`${Buffer.byteLength(audioDataSrc)}B`);
 ok(audioDataSrc.includes("Wikimedia Commons")&&audioDataSrc.includes("audio/CREDITS.md"),"audio-data.js 头注明来源与署名位置");
 const indexSrc=fs.readFileSync(path.join(root,"index.html"),"utf8");
-ok(indexSrc.indexOf("data.js?v=7")<indexSrc.indexOf("audio-data.js?v=7")&&
-   indexSrc.indexOf("audio-data.js?v=7")<indexSrc.indexOf("app.js?v=7"),
-  "index.html 加载顺序 data.js → audio-data.js → app.js（?v=7）");
+ok(indexSrc.indexOf("data.js?v=8")<indexSrc.indexOf("audio-data.js?v=8")&&
+   indexSrc.indexOf("audio-data.js?v=8")<indexSrc.indexOf("app.js?v=8"),
+  "index.html 加载顺序 data.js → audio-data.js → app.js（?v=8）");
 D.LETTERS.forEach(l=>ok(l.kk==="kw"||l.kk==="ks"||!!D.PHON_AUDIO[l.kk],`字母 ${l.L} 常见音 /${l.sound}/ 有录音（Q/X 组合依次播）`));
 ok(appSrc.includes('data-phon-tile="${esc(p.kk)}"'),"整张音标卡可点（data-phon-tile）");
 ok(appSrc.includes('data-phon-play="${esc(p.kk)}"'),"音标卡上有明确 ▶ 按钮（data-phon-play）");
@@ -86,7 +86,9 @@ ok(!appSrc.includes("AudioContext"),"已撤 WebAudio 合成路径");
     ok(/^blob:/.test(played[2])&&played[2]!==played[0],"Q 组合音先播 /k/ 内嵌录音（Blob URL）",played[2]||"无");
   }catch(e){ok(false,"DOM 桩点击模拟执行",String(e&&e.message||e));}
 }
-ok(appSrc.includes("默认一按听字母名称音"),"字母默认点按播放名称音（用户反馈）");
+ok(appSrc.includes("默认一按直接播常见单音"),"字母默认点按播放常见单音");
+ok(appSrc.includes("speakSeq([{phon:l.kk},{phon:l.kk},{phon:l.kk}])"),"跟读三遍只播三次单音不追加例词");
+eq([D.LETTERS[0].kk,D.LETTERS[1].kk,D.LETTERS[2].kk],["æ","b","k"],"A/B/C 常见单音 æ/b/k");
 ok(appSrc.includes("data-confuse-word"),"易混淆按钮用 data-confuse-word 播放屏幕例词");
 
 // 2 易混淆 8 组 16 按钮数据对应
@@ -314,8 +316,8 @@ ok(appSrc.includes("下一课"),"未完成课显示为下一课、不打勾");
 // 15 兼容与缓存
 ok(appSrc.includes("dialogue:{start:\"\",lessons:{}}"),"dialogue 新增字段有迁移默认值");
 const swSrc=fs.readFileSync(path.join(root,"sw.js"),"utf8");
-ok(swSrc.includes("bloom-v7"),"SW 缓存已升版本");
-ok(swSrc.includes('"audio-data.js?v=7"')&&!swSrc.includes(".mp3"),"SW 预缓存含 audio-data.js?v=7 且无 mp3");
+ok(swSrc.includes("bloom-v8"),"SW 缓存已升版本");
+ok(swSrc.includes('"audio-data.js?v=8"')&&!swSrc.includes(".mp3"),"SW 预缓存含 audio-data.js?v=8 且无 mp3");
 ok(swSrc.includes("网络优先"),"SW 网络优先，旧缓存能更新到新课程");
 
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
